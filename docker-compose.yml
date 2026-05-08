@@ -1,0 +1,35 @@
+services:
+
+  # ── PostgreSQL Database ──────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT}:5432"
+
+  # ── Django App ───────────────────────────────────────────────────────────────
+  web:
+    build: .
+    restart: unless-stopped
+    command: python manage.py runserver 0.0.0.0:8000
+    ports:
+      - "${APP_PORT}:8000"
+    env_file:
+      - .env
+    environment:
+      # Override DB_HOST so Django talks to the "db" service, not localhost
+      DB_HOST: db
+    depends_on:
+      - db
+    volumes:
+      - .:/app           
+
+volumes:
+  postgres_data:
+  media:
