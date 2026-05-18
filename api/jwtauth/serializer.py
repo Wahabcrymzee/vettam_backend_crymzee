@@ -14,7 +14,7 @@ from api.core.utils import DotsValidationError
 from api.core.validators import PasswordValidator, validate_nin, validate_profile_picture
 from api.employees.models import EmployeeProfile
 from api.jwtauth.models import OTP
-from api.users.validators import validate_nigerian_mobile
+from api.users.validators import validate_international_mobile
 
 User = get_user_model()
 
@@ -146,7 +146,7 @@ class EmployeeRegistrationSerializer(serializers.ModelSerializer):
     )
     phone_number = serializers.CharField(
         required=True,
-        validators=[validate_nigerian_mobile],
+        validators=[validate_international_mobile],
         error_messages={"required": "Phone number is required.", "blank": "Phone number is required."},
     )
     nin_number = serializers.CharField(
@@ -161,6 +161,14 @@ class EmployeeRegistrationSerializer(serializers.ModelSerializer):
             "required": "Date of birth is required.",
             "invalid": "Please enter a valid date.",
         },
+    )
+    designation = serializers.CharField(
+        required=True,
+        error_messages={"required": "Designation is required.", "blank": "Designation is required."},
+    )
+    industry = serializers.CharField(
+        required=True,
+        error_messages={"required": "Industry is required.", "blank": "Industry is required."},
     )
     verification_token = serializers.CharField(write_only=True, required=True)
     password = serializers.CharField(
@@ -192,6 +200,8 @@ class EmployeeRegistrationSerializer(serializers.ModelSerializer):
             "phone_number",
             "nin_number",
             "date_of_birth",
+            "designation",
+            "industry",
             "verification_token",
             "password",
             "confirm_password",
@@ -268,10 +278,14 @@ class EmployeeRegistrationSerializer(serializers.ModelSerializer):
 class ReturnEmployeeRegistrationSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source="user.email", read_only=True)
     phone_number = serializers.CharField(source="user.phone_number", read_only=True)
+    has_bank_details = serializers.SerializerMethodField()
 
     class Meta:
         model = EmployeeProfile
-        fields = ("id", "first_name", "last_name", "nin_number", "email", "phone_number")
+        fields = ("id", "first_name", "last_name", "nin_number", "email", "phone_number", "has_bank_details")
+
+    def get_has_bank_details(self, obj):
+        return hasattr(obj, "bank_detail") and obj.bank_detail is not None
 
 
 # ---------------------------------------------------------------------------
@@ -425,6 +439,13 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         error_messages={"required": "Password is required.", "blank": "Password is required."},
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Parent TokenObtainPairSerializer.__init__ replaces the password field
+        # with its own PasswordField, wiping our error_messages. Patch them back.
+        self.fields["password"].error_messages["blank"] = "Password is required."
+        self.fields["password"].error_messages["required"] = "Password is required."
+
     def to_internal_value(self, data):
         data_copy = data.copy()
         email = data.get("email", "")
@@ -472,6 +493,11 @@ class EmployeeLoginSerializer(BaseLoginSerializer):
         validate_attrs = super().validate(attrs)
         if self.user.role != User.Role.EMPLOYEE:
             raise DotsValidationError({"credentials": ["Invalid employee credentials."]})
+        profile = getattr(self.user, "employee_profile", None)
+        validate_attrs["user"]["full_name"] = profile.full_name if profile else None
+        validate_attrs["user"]["has_bank_details"] = (
+            hasattr(profile, "bank_detail") and profile.bank_detail is not None
+        ) if profile else False
         return validate_attrs
 
 
@@ -556,6 +582,8 @@ class UpdatePasswordSerializer(serializers.Serializer):
         user = self.context["request"].user
         if not user.check_password(data["old_password"]):
             raise DotsValidationError({"old_password": ["Old password is incorrect."]})
+        if compare_digest(data["old_password"], data["password"]):
+            raise DotsValidationError({"password": ["The new password cannot be the same as the current/old password."]})
         if not compare_digest(data["password"], data["confirm_password"]):
             raise DotsValidationError({"confirm_password": ["Passwords do not match."]})
         user.set_password(data["password"])

@@ -1,19 +1,19 @@
+import re
+
 from django.core.exceptions import ValidationError
 
+# E.164 international format: + followed by 7–15 digits (ITU-T recommendation)
+_E164_RE = re.compile(r"^\+[1-9]\d{6,14}$")
 
-def validate_nigerian_mobile(value):
+
+def validate_international_mobile(value):
     """
-    Validate Nigerian mobile numbers:
-    - Must start with 0 and be 11 digits  (e.g. 08012345678)
-    - Or start with +234 and be 13 chars  (e.g. +2348012345678)
+    Validate international phone numbers in E.164 format.
+    Examples: +2348012345678, +447911123456, +12025551234
     """
     if value:
         cleaned = value.strip()
-        if cleaned.startswith("+234"):
-            if len(cleaned) != 13 or not cleaned[1:].isdigit():
-                raise ValidationError("Please enter a valid phone number.")
-        elif cleaned.startswith("0"):
-            if len(cleaned) != 11 or not cleaned.isdigit():
-                raise ValidationError("Please enter a valid phone number.")
-        else:
-            raise ValidationError("Please enter a valid phone number.")
+        if not _E164_RE.match(cleaned):
+            raise ValidationError(
+                "Please enter a valid phone number in international format (e.g. +2348012345678)."
+            )

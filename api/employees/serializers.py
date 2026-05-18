@@ -31,6 +31,8 @@ class EmployeeDashboardSerializer(serializers.ModelSerializer):
             "profile_picture",
             "email",
             "phone_number",
+            "designation",
+            "industry",
             "latest_designation",
             "overall_rating",
         )
@@ -60,7 +62,7 @@ class ChangeEmailRequestSerializer(serializers.Serializer):
     def validate_new_email(self, value):
         request = self.context["request"]
         if User.objects.filter(email=value, role=request.user.role).exists():
-            raise DotsValidationError({"new_email": ["This email is already in use."]})
+            raise DotsValidationError({"new_email": ["The new email cannot be the same as the current email."]})
         return value
 
 
@@ -91,7 +93,7 @@ class ChangeEmailConfirmSerializer(serializers.Serializer):
             raise DotsValidationError({"verification_token": ["Verification token has expired. Please request a new OTP."]})
 
         if User.objects.filter(email=new_email, role=request.user.role).exists():
-            raise DotsValidationError({"new_email": ["This email is already in use."]})
+            raise DotsValidationError({"new_email": ["The new email cannot be the same as the current email."]})
 
         attrs["_otp"] = otp
         return attrs

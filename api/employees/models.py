@@ -28,6 +28,8 @@ class EmployeeProfile(BaseModel):
         null=True,
         blank=True,
     )
+    designation = models.CharField(max_length=CharFieldSizes.MEDIUM, null=True, blank=True)
+    industry = models.CharField(max_length=CharFieldSizes.MEDIUM, null=True, blank=True)
     address = models.CharField(max_length=CharFieldSizes.X_Large, null=True, blank=True)
     city = models.CharField(max_length=CharFieldSizes.MEDIUM, null=True, blank=True)
     state = models.CharField(max_length=CharFieldSizes.MEDIUM, null=True, blank=True)
