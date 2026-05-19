@@ -12,3 +12,4 @@ django-allauth==0.57.2
 dj-rest-auth==5.0.2
 psycopg2-binary==2.9.12
 elasticsearch-dsl==8.18.0
+gunicorn==23.0.0

@@ -22,14 +22,14 @@ from api.jwtauth.models import OTP
 
 class EmployeeDashboardViewSet(GenericDotsViewSet, RetrieveDotsModelMixin):
     serializer_class = EmployeeDashboardSerializer
-    permission_classes = [IsAuthenticated, IsEmployee]
+    permission_classes = [IsEmployee]
 
     def get_object(self):
         return self.request.user.employee_profile
 
 
 class EmployeeContactViewSet(GenericDotsViewSet):
-    permission_classes = [IsAuthenticated, IsEmployee]
+    permission_classes = [IsEmployee]
     serializer_class = EmployeeDashboardSerializer  # default, overridden per action
 
     @action(
