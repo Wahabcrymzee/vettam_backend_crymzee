@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     'api.companies',
     'api.employment',
     'api.reviews',
+    'api.employers',
     'api.disputes',
     'api.common',
 ]

@@ -15,11 +15,11 @@ services:
   web:
     build: .
     restart: unless-stopped
-    command: >
-      sh -c "python manage.py migrate --noinput &&
-             python manage.py collectstatic --noinput &&
-             gunicorn VettamHR.wsgi:application --bind 0.0.0.0:8000 --timeout 200" 
-    # command: python manage.py runserver 0.0.0.0:8000
+    # command: >
+    #   sh -c "python manage.py migrate --noinput &&
+    #          python manage.py collectstatic --noinput &&
+    #          gunicorn vettamhr.wsgi:application --bind 0.0.0.0:8000 --timeout 200" 
+    command: python manage.py runserver 0.0.0.0:8000
     ports:
       - "${APP_PORT}:8000"
     env_file:

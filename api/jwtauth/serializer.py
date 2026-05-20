@@ -45,6 +45,10 @@ class OTPSerializer(serializers.Serializer):
         if otp_type == OTPtypes.FORGOT_PASSWORD.value:
             if not User.objects.filter(email=identifier, role=role).exists():
                 raise DotsValidationError({"user": ["User with this email does not exist."]})
+        
+        if otp_type == OTPtypes.CREATE_USER.value:
+             if User.objects.filter(email=identifier, role=role).exists():
+                raise DotsValidationError({"user": ["User with this email already exists."]})
 
         otp_time_limit = timezone.now() - timedelta(minutes=1)
         existing_otp = OTP.objects.filter(
@@ -583,7 +587,7 @@ class UpdatePasswordSerializer(serializers.Serializer):
         if not user.check_password(data["old_password"]):
             raise DotsValidationError({"old_password": ["Old password is incorrect."]})
         if compare_digest(data["old_password"], data["password"]):
-            raise DotsValidationError({"password": ["The new password cannot be the same as the current/old password."]})
+            raise DotsValidationError({"password": ["The new password cannot be the same as the current password."]})
         if not compare_digest(data["password"], data["confirm_password"]):
             raise DotsValidationError({"confirm_password": ["Passwords do not match."]})
         user.set_password(data["password"])

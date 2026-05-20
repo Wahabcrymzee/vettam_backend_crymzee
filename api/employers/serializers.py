@@ -1,0 +1,433 @@
+import re
+import secrets
+import string
+
+from django.contrib.auth import get_user_model
+from django.db.models import Avg
+from rest_framework import serializers
+
+from api.core.utils import DotsValidationError
+from api.core.validators import validate_nin, validate_profile_picture
+from api.employees.models import EmployeeProfile
+from api.employment.models import EmploymentRecord
+from api.users.validators import validate_international_mobile
+
+User = get_user_model()
+
+
+def _generate_secure_password() -> str:
+    """
+    Generate a 12-character random password that satisfies all PasswordValidator rules:
+    uppercase, lowercase, digit, symbol, min-length 8.
+    """
+    symbols = "!@#$%^&*"
+    alphabet = string.ascii_letters + string.digits + symbols
+    while True:
+        pwd = "".join(secrets.choice(alphabet) for _ in range(12))
+        if (
+            any(c.isupper() for c in pwd)
+            and any(c.islower() for c in pwd)
+            and any(c.isdigit() for c in pwd)
+            and any(c in symbols for c in pwd)
+        ):
+            return pwd
+
+
+class EmployerAddEmployeeSerializer(serializers.Serializer):
+    first_name = serializers.CharField(
+        required=True,
+        error_messages={"required": "First name is required.", "blank": "First name is required."},
+    )
+    last_name = serializers.CharField(
+        required=True,
+        error_messages={"required": "Last name is required.", "blank": "Last name is required."},
+    )
+    email = serializers.EmailField(
+        required=True,
+        error_messages={
+            "required": "Email is required.",
+            "blank": "Email is required.",
+            "invalid": "Please enter a valid email address.",
+        },
+    )
+    phone_number = serializers.CharField(
+        required=True,
+        validators=[validate_international_mobile],
+        error_messages={"required": "Phone number is required.", "blank": "Phone number is required."},
+    )
+    date_of_birth = serializers.DateField(
+        required=True,
+        input_formats=["%m/%d/%Y"],
+        error_messages={
+            "required": "Date of birth is required.",
+            "invalid": "Please enter a valid date.",
+        },
+    )
+    nin_number = serializers.CharField(
+        required=True,
+        validators=[validate_nin],
+        error_messages={"required": "NIN is required.", "blank": "NIN is required."},
+    )
+    designation = serializers.CharField(
+        required=True,
+        error_messages={"required": "Designation is required.", "blank": "Designation is required."},
+    )
+    industry = serializers.CharField(
+        required=True,
+        error_messages={"required": "Industry is required.", "blank": "Industry is required."},
+    )
+    profile_picture = serializers.ImageField(
+        required=True,
+        validators=[validate_profile_picture],
+        error_messages={"required": "Profile picture is required.", "empty": "Profile picture is required."},
+    )
+    confirm_accuracy = serializers.BooleanField(
+        required=True,
+        error_messages={"required": "Please confirm the accuracy of the information provided."},
+    )
+
+    def validate_first_name(self, value):
+        if not re.match(r"^[A-Za-z\s\-']+$", value):
+            raise serializers.ValidationError("First name can only contain letters.")
+        return value
+
+    def validate_last_name(self, value):
+        if not re.match(r"^[A-Za-z\s\-']+$", value):
+            raise serializers.ValidationError("Last name can only contain letters.")
+        return value
+
+    def validate_confirm_accuracy(self, value):
+        if not value:
+            raise serializers.ValidationError(
+                "You must confirm that the information provided is accurate."
+            )
+        return value
+
+    def validate(self, attrs):
+        email = attrs["email"]
+        phone_number = attrs["phone_number"]
+        nin_number = attrs["nin_number"]
+
+        if User.objects.filter(email=email, role=User.Role.EMPLOYEE).exists():
+            raise DotsValidationError({"email": ["An employee with this email already exists."]})
+        if User.objects.filter(phone_number=phone_number, role=User.Role.EMPLOYEE).exists():
+            raise DotsValidationError({"phone_number": ["An employee with this phone number already exists."]})
+        if EmployeeProfile.objects.filter(nin_number=nin_number).exists():
+            raise DotsValidationError({"nin_number": ["This NIN is already in use."]})
+
+        return attrs
+
+    def save(self, **kwargs):
+        from api.core.sendmail import send_employee_welcome_email
+
+        data = self.validated_data
+        email = data["email"]
+        phone_number = data["phone_number"]
+        raw_password = _generate_secure_password()
+
+        user = User.objects.create(
+            email=email,
+            phone_number=phone_number,
+            role=User.Role.EMPLOYEE,
+            username=User.generate_username(email, User.Role.EMPLOYEE),
+            is_verified=True,
+        )
+        user.set_password(raw_password)
+        user.save()
+
+        employee_profile = EmployeeProfile.objects.create(
+            user=user,
+            first_name=data["first_name"],
+            last_name=data["last_name"],
+            profile_picture=data["profile_picture"],
+            nin_number=data["nin_number"],
+            date_of_birth=data["date_of_birth"],
+            designation=data["designation"],
+            industry=data["industry"],
+        )
+
+        send_employee_welcome_email(employee_profile, email, raw_password)
+        return employee_profile
+class ReturnAddedEmployeeSerializer(serializers.ModelSerializer):
+    email = serializers.EmailField(source="user.email", read_only=True)
+    phone_number = serializers.CharField(source="user.phone_number", read_only=True)
+
+    class Meta:
+        model = EmployeeProfile
+        fields = (
+            "id",
+            "first_name",
+            "last_name",
+            "email",
+            "phone_number",
+            "nin_number",
+            "designation",
+            "industry",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Onboard Employee
+# ---------------------------------------------------------------------------
+
+class OnboardEmployeeSerializer(serializers.Serializer):
+    nin_number = serializers.CharField(
+        required=True,
+        error_messages={"required": "NIN number is required.", "blank": "NIN number is required."},
+    )
+    phone_number = serializers.CharField(
+        required=True,
+        error_messages={"required": "Phone number is required.", "blank": "Phone number is required."},
+    )
+
+    def validate(self, attrs):
+        nin_number = attrs["nin_number"]
+        phone_number = attrs["phone_number"]
+        request = self.context["request"]
+
+        # Resolve employee by NIN
+        try:
+            employee_profile = EmployeeProfile.objects.select_related("user").get(
+                nin_number=nin_number
+            )
+        except EmployeeProfile.DoesNotExist:
+            raise DotsValidationError(
+                {"nin_number": ["No employee found with this NIN number."]}
+            )
+
+        # Verify phone number matches the profile on record
+        if employee_profile.user.phone_number != phone_number:
+            raise DotsValidationError(
+                {"phone_number": ["Phone number does not match the employee on record."]}
+            )
+
+        # Resolve the employer's company
+        company = request.user.companies.first()
+        if company is None:
+            raise DotsValidationError(
+                {"company": ["Your account is not linked to any company."]}
+            )
+
+        # Prevent duplicate active employment at the same company
+        if EmploymentRecord.objects.filter(
+            employee=employee_profile,
+            company=company,
+            status=EmploymentRecord.Status.ACTIVE,
+        ).exists():
+            raise DotsValidationError(
+                {"nin_number": ["This employee is already actively employed at your company."]}
+            )
+
+        attrs["_employee_profile"] = employee_profile
+        attrs["_company"] = company
+        return attrs
+
+    def save(self, **kwargs):
+        data = self.validated_data
+        request = self.context["request"]
+
+        record = EmploymentRecord.objects.create(
+            employee=data["_employee_profile"],
+            company=data["_company"],
+            start_date=data["_employee_profile"].created_at.date(),
+            status=EmploymentRecord.Status.ACTIVE,
+            onboarded_by=request.user,
+        )
+        return record
+
+
+class ReturnOnboardedEmployeeSerializer(serializers.ModelSerializer):
+    employee_name = serializers.CharField(source="employee.full_name", read_only=True)
+    employee_nin = serializers.CharField(source="employee.nin_number", read_only=True)
+    company_name = serializers.CharField(source="company.company_name", read_only=True)
+    employment_type_display = serializers.CharField(
+        source="get_employment_type_display", read_only=True
+    )
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+
+    class Meta:
+        model = EmploymentRecord
+        fields = (
+            "id",
+            "employee_name",
+            "employee_nin",
+            "company_name",
+            "department",
+            "designation",
+            "employment_type",
+            "employment_type_display",
+            "salary",
+            "start_date",
+            "status",
+            "status_display",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Company Employee List
+# ---------------------------------------------------------------------------
+
+class CompanyEmployeeRecordSerializer(serializers.ModelSerializer):
+    employee_id = serializers.IntegerField(source="employee.id", read_only=True)
+    first_name = serializers.CharField(source="employee.first_name", read_only=True)
+    last_name = serializers.CharField(source="employee.last_name", read_only=True)
+    full_name = serializers.CharField(source="employee.full_name", read_only=True)
+    email = serializers.EmailField(source="employee.user.email", read_only=True)
+    phone_number = serializers.CharField(source="employee.user.phone_number", read_only=True)
+    nin_number = serializers.CharField(source="employee.nin_number", read_only=True)
+    employment_type_display = serializers.CharField(
+        source="get_employment_type_display", read_only=True
+    )
+    profile_picture = serializers.SerializerMethodField()
+    overall_rating = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EmploymentRecord
+        fields = (
+            "id",
+            "employee_id",
+            "first_name",
+            "last_name",
+            "full_name",
+            "email",
+            "phone_number",
+            "nin_number",
+            "profile_picture",
+            "overall_rating",
+            "department",
+            "designation",
+            "employment_type",
+            "employment_type_display",
+            "start_date",
+        )
+
+    def get_profile_picture(self, obj):
+        pic = obj.employee.profile_picture
+        if not pic:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(pic.url) if request else pic.url
+
+    def get_overall_rating(self, obj):
+        result = obj.employee.reviews.filter(is_visible=True).aggregate(avg=Avg("rating"))
+        avg = result.get("avg")
+        return round(avg, 2) if avg is not None else None
+
+
+# ---------------------------------------------------------------------------
+# Employee Full Detail (employer view)
+# ---------------------------------------------------------------------------
+
+class _ReviewSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    rating = serializers.IntegerField()
+    title = serializers.CharField()
+    feedback_text = serializers.CharField()
+    category = serializers.CharField()
+    category_display = serializers.SerializerMethodField()
+    created_at = serializers.DateTimeField()
+
+    def get_category_display(self, obj):
+        return obj.get_category_display()
+
+
+class EmployeeDetailSerializer(serializers.ModelSerializer):
+    # --- personal ---
+    employee_id = serializers.IntegerField(source="employee.id", read_only=True)
+    first_name = serializers.CharField(source="employee.first_name", read_only=True)
+    last_name = serializers.CharField(source="employee.last_name", read_only=True)
+    full_name = serializers.CharField(source="employee.full_name", read_only=True)
+    email = serializers.EmailField(source="employee.user.email", read_only=True)
+    phone_number = serializers.CharField(source="employee.user.phone_number", read_only=True)
+    nin_number = serializers.CharField(source="employee.nin_number", read_only=True)
+    date_of_birth = serializers.DateField(source="employee.date_of_birth", read_only=True)
+    gender = serializers.CharField(source="employee.gender", read_only=True)
+    gender_display = serializers.SerializerMethodField()
+    profile_designation = serializers.CharField(source="employee.designation", read_only=True)
+    industry = serializers.CharField(source="employee.industry", read_only=True)
+    address = serializers.CharField(source="employee.address", read_only=True)
+    city = serializers.CharField(source="employee.city", read_only=True)
+    state = serializers.CharField(source="employee.state", read_only=True)
+    country = serializers.CharField(source="employee.country", read_only=True)
+    profile_picture = serializers.SerializerMethodField()
+    # --- employment ---
+    employment_type_display = serializers.CharField(
+        source="get_employment_type_display", read_only=True
+    )
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    # --- bank ---
+    bank_detail = serializers.SerializerMethodField()
+    # --- ratings ---
+    overall_rating = serializers.SerializerMethodField()
+    reviews = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EmploymentRecord
+        fields = (
+            # personal
+            "employee_id",
+            "first_name",
+            "last_name",
+            "full_name",
+            "email",
+            "phone_number",
+            "nin_number",
+            "profile_picture",
+            "date_of_birth",
+            "gender",
+            "gender_display",
+            "profile_designation",
+            "industry",
+            "address",
+            "city",
+            "state",
+            "country",
+            # employment record
+            "id",
+            "department",
+            "designation",
+            "employment_type",
+            "employment_type_display",
+            "salary",
+            "start_date",
+            "end_date",
+            "status",
+            "status_display",
+            "notes",
+            # bank
+            "bank_detail",
+            # ratings
+            "overall_rating",
+            "reviews",
+        )
+
+    def get_gender_display(self, obj):
+        return obj.employee.get_gender_display() if obj.employee.gender else None
+
+    def get_profile_picture(self, obj):
+        pic = obj.employee.profile_picture
+        if not pic:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(pic.url) if request else pic.url
+
+    def get_bank_detail(self, obj):
+        bd = getattr(obj.employee, "bank_detail", None)
+        if not bd:
+            return None
+        return {
+            "bank_name": bd.bank_name,
+            "account_name": bd.account_name,
+            "account_number": bd.account_number,
+            "account_type": bd.account_type,
+            "account_type_display": bd.get_account_type_display(),
+        }
+
+    def get_overall_rating(self, obj):
+        result = obj.reviews.filter(is_visible=True).aggregate(avg=Avg("rating"))
+        avg = result.get("avg")
+        return round(avg, 2) if avg is not None else None
+
+    def get_reviews(self, obj):
+        qs = obj.reviews.filter(is_visible=True).order_by("-created_at")
+        return _ReviewSerializer(qs, many=True).data

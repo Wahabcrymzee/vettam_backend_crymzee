@@ -1,0 +1,107 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD XHTML 1.0 Transitional //EN"
+        "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+    {% load static %}
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <title>Welcome to VettamHR</title>
+    <style type="text/css">
+        * { font-family: 'Poppins', sans-serif; }
+        body { margin: 0; padding: 0; background-color: #f4f6f9; }
+        table, td { color: #000000; }
+    </style>
+</head>
+<body style="margin:0; padding:0; background-color:#f4f6f9;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+    <tr>
+        <td align="center" style="padding: 40px 16px;">
+            <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0"
+                   style="background:#ffffff; border-radius:12px; overflow:hidden; box-shadow:0 2px 12px rgba(0,0,0,0.08);">
+
+                <!-- Header -->
+                <tr>
+                    <td align="center" style="background:#1a1a2e; padding:36px 40px;">
+                        <h1 style="color:#ffffff; margin:0; font-size:26px; font-weight:700; letter-spacing:0.5px;">
+                            VettamHR
+                        </h1>
+                        <p style="color:#a0aec0; margin:8px 0 0; font-size:13px;">
+                            Employee Reputation & Employment Network
+                        </p>
+                    </td>
+                </tr>
+
+                <!-- Body -->
+                <tr>
+                    <td style="padding:40px 40px 32px;">
+                        <h2 style="margin:0 0 8px; font-size:20px; font-weight:600; color:#1a1a2e;">
+                            Welcome, {{ first_name }} {{ last_name }}!
+                        </h2>
+                        <p style="margin:0 0 24px; font-size:14px; color:#4a5568; line-height:1.7;">
+                            Your employer has created a VettamHR account on your behalf.
+                            Use the credentials below to log in and get started.
+                            We recommend changing your password after your first login.
+                        </p>
+
+                        <!-- Credentials Box -->
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"
+                               style="background:#f7fafc; border:1px solid #e2e8f0; border-radius:8px; margin-bottom:28px;">
+                            <tr>
+                                <td style="padding:24px 28px;">
+                                    <p style="margin:0 0 14px; font-size:13px; color:#718096; font-weight:500; text-transform:uppercase; letter-spacing:0.8px;">
+                                        Your Login Details
+                                    </p>
+                                    <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                                        <tr>
+                                            <td style="padding:6px 0; font-size:14px; color:#718096; width:90px;">Email</td>
+                                            <td style="padding:6px 0; font-size:14px; color:#1a1a2e; font-weight:600;">
+                                                {{ email }}
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td style="padding:6px 0; font-size:14px; color:#718096;">Password</td>
+                                            <td style="padding:6px 0; font-size:14px; color:#1a1a2e; font-weight:600; font-family:monospace; letter-spacing:1px;">
+                                                {{ password }}
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <!-- Security Notice -->
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"
+                               style="background:#fff8f0; border-left:4px solid #ed8936; border-radius:0 6px 6px 0; margin-bottom:28px;">
+                            <tr>
+                                <td style="padding:14px 18px; font-size:13px; color:#744210; line-height:1.6;">
+                                    <strong>Security reminder:</strong> Please change your password immediately after logging in for the first time.
+                                </td>
+                            </tr>
+                        </table>
+
+                        <p style="margin:0; font-size:14px; color:#4a5568; line-height:1.7;">
+                            If you have any questions or believe this account was created in error,
+                            please contact your employer or reach out to our support team.
+                        </p>
+                    </td>
+                </tr>
+
+                <!-- Footer -->
+                <tr>
+                    <td align="center" style="background:#f7fafc; border-top:1px solid #e2e8f0; padding:24px 40px;">
+                        <p style="margin:0; font-size:12px; color:#a0aec0;">
+                            &copy; 2026 VettamHR. All rights reserved.
+                        </p>
+                    </td>
+                </tr>
+
+            </table>
+        </td>
+    </tr>
+</table>
+</body>
+</html>
