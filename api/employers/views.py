@@ -11,6 +11,7 @@ from api.core.mixin import GenericDotsViewSet
 from api.core.permission import IsEmployer
 from api.employers.serializers import (
     CompanyEmployeeRecordSerializer,
+    CreateEmployeeReviewSerializer,
     EmployeeDetailSerializer,
     EmployerAddEmployeeSerializer,
     OnboardEmployeeSerializer,
@@ -18,6 +19,7 @@ from api.employers.serializers import (
     ReturnOnboardedEmployeeSerializer,
 )
 from api.employment.models import EmploymentRecord
+from api.reviews.serializers import PerformanceReviewSerializer
 
 
 class EmployerManageEmployeeViewSet(GenericDotsViewSet):
@@ -118,3 +120,15 @@ class EmployerEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
         )
         serializer = EmployeeDetailSerializer(record, context={"request": request})
         return helper.SuccessResponse(serializer.data)
+
+
+class EmployerCreateReviewViewSet(GenericDotsViewSet):
+    serializer_class = PerformanceReviewSerializer
+    serializer_create_class = CreateEmployeeReviewSerializer
+    permission_classes = [IsEmployer]
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer_create(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        review = serializer.save()
+        return helper.SuccessResponse(PerformanceReviewSerializer(review).data)

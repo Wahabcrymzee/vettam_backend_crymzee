@@ -10,6 +10,7 @@ from api.core.utils import DotsValidationError
 from api.core.validators import validate_nin, validate_profile_picture
 from api.employees.models import EmployeeProfile
 from api.employment.models import EmploymentRecord
+from api.reviews.models import PerformanceReview
 from api.users.validators import validate_international_mobile
 
 User = get_user_model()
@@ -431,3 +432,41 @@ class EmployeeDetailSerializer(serializers.ModelSerializer):
     def get_reviews(self, obj):
         qs = obj.reviews.filter(is_visible=True).order_by("-created_at")
         return _ReviewSerializer(qs, many=True).data
+
+
+# ---------------------------------------------------------------------------
+# Create Employee Review
+# ---------------------------------------------------------------------------
+
+class CreateEmployeeReviewSerializer(serializers.Serializer):
+    employment_record_id = serializers.IntegerField()
+    rating = serializers.IntegerField(min_value=1, max_value=5)
+    title = serializers.CharField(max_length=150)
+    feedback_text = serializers.CharField()
+    category = serializers.ChoiceField(
+        choices=PerformanceReview.Category.choices,
+        default=PerformanceReview.Category.GENERAL,
+    )
+
+    def validate_employment_record_id(self, value):
+        company = self.context["request"].user.companies.first()
+        try:
+            self._record = EmploymentRecord.objects.select_related(
+                "employee", "company"
+            ).get(pk=value, company=company)
+        except EmploymentRecord.DoesNotExist:
+            raise serializers.ValidationError("Employment record not found for your company.")
+        return value
+
+    def save(self, **kwargs):
+        record = self._record
+        return PerformanceReview.objects.create(
+            employment_record=record,
+            employee=record.employee,
+            company=record.company,
+            reviewer=self.context["request"].user,
+            rating=self.validated_data["rating"],
+            title=self.validated_data["title"],
+            feedback_text=self.validated_data["feedback_text"],
+            category=self.validated_data["category"],
+        )
