@@ -8,6 +8,8 @@ from rest_framework import serializers
 
 from api.core.utils import DotsValidationError
 from api.core.validators import validate_nin, validate_profile_picture
+from api.companies.models import Company, CompanyBankDetail
+from api.disputes.models import Dispute
 from api.employees.models import EmployeeProfile
 from api.employment.models import EmploymentRecord
 from api.reviews.models import PerformanceReview
@@ -441,12 +443,7 @@ class EmployeeDetailSerializer(serializers.ModelSerializer):
 class CreateEmployeeReviewSerializer(serializers.Serializer):
     employment_record_id = serializers.IntegerField()
     rating = serializers.IntegerField(min_value=1, max_value=5)
-    title = serializers.CharField(max_length=150)
     feedback_text = serializers.CharField()
-    category = serializers.ChoiceField(
-        choices=PerformanceReview.Category.choices,
-        default=PerformanceReview.Category.GENERAL,
-    )
 
     def validate_employment_record_id(self, value):
         company = self.context["request"].user.companies.first()
@@ -466,7 +463,146 @@ class CreateEmployeeReviewSerializer(serializers.Serializer):
             company=record.company,
             reviewer=self.context["request"].user,
             rating=self.validated_data["rating"],
-            title=self.validated_data["title"],
             feedback_text=self.validated_data["feedback_text"],
-            category=self.validated_data["category"],
+            category=PerformanceReview.Category.GENERAL,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Employee Review Status
+# ---------------------------------------------------------------------------
+
+class EmployeeReviewStatusSerializer(serializers.ModelSerializer):
+    employee_id = serializers.IntegerField(source="employee.id", read_only=True)
+    name = serializers.CharField(source="employee.full_name", read_only=True)
+    email = serializers.EmailField(source="employee.user.email", read_only=True)
+    phone_number = serializers.CharField(source="employee.user.phone_number", read_only=True)
+    profile_picture = serializers.SerializerMethodField()
+    joining_date = serializers.DateField(source="start_date", read_only=True)
+    review_due_date = serializers.SerializerMethodField()
+    days_remaining = serializers.SerializerMethodField()
+    has_reviewed = serializers.SerializerMethodField()
+    review_status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EmploymentRecord
+        fields = (
+            "id",
+            "employee_id",
+            "name",
+            "email",
+            "phone_number",
+            "profile_picture",
+            "department",
+            "designation",
+            "joining_date",
+            "review_due_date",
+            "days_remaining",
+            "has_reviewed",
+            "review_status",
+        )
+
+    def _get_due_date(self, obj):
+        from dateutil.relativedelta import relativedelta
+        from django.conf import settings
+        months = getattr(settings, "REVIEW_DUE_MONTHS", 6)
+        return obj.start_date + relativedelta(months=months)
+
+    def get_profile_picture(self, obj):
+        pic = obj.employee.profile_picture
+        if not pic:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(pic.url) if request else pic.url
+
+    def get_review_due_date(self, obj):
+        return self._get_due_date(obj)
+
+    def get_days_remaining(self, obj):
+        from datetime import date
+        return (self._get_due_date(obj) - date.today()).days
+
+    def get_has_reviewed(self, obj):
+        return bool(getattr(obj, "has_reviewed", False))
+
+    def get_review_status(self, obj):
+        from datetime import date, timedelta
+        from django.conf import settings
+        today = date.today()
+        due_soon_days = getattr(settings, "REVIEW_DUE_SOON_DAYS", 7)
+        due_date = self._get_due_date(obj)
+        days = (due_date - today).days
+        if days < 0:
+            return "overdue"
+        if days <= due_soon_days:
+            return "due_soon"
+        return "upcoming"
+
+
+# ---------------------------------------------------------------------------
+# Employer Bank Details
+# ---------------------------------------------------------------------------
+
+class CompanyBankDetailSerializer(serializers.ModelSerializer):
+    company_id = serializers.IntegerField(source="company.id", read_only=True)
+    company_name = serializers.CharField(source="company.company_name", read_only=True)
+    registration_number = serializers.CharField(source="company.registration_number", read_only=True)
+    business_email = serializers.EmailField(source="company.business_email", read_only=True)
+    company_phone = serializers.CharField(source="company.phone_number", read_only=True)
+    address = serializers.CharField(source="company.address", read_only=True)
+    city = serializers.CharField(source="company.city", read_only=True)
+    state = serializers.CharField(source="company.state", read_only=True)
+    country = serializers.CharField(source="company.country", read_only=True)
+    account_type_display = serializers.CharField(source="get_account_type_display", read_only=True)
+
+    class Meta:
+        model = CompanyBankDetail
+        fields = (
+            "id",
+            "company_id",
+            "company_name",
+            "registration_number",
+            "business_email",
+            "company_phone",
+            "address",
+            "city",
+            "state",
+            "country",
+            "bank_name",
+            "account_name",
+            "account_number",
+            "account_type",
+            "account_type_display",
+        )
+
+
+# ---------------------------------------------------------------------------
+# Employer Dispute List
+# ---------------------------------------------------------------------------
+
+class _EmployerDisputeReviewSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    rating = serializers.IntegerField()
+    feedback_text = serializers.CharField()
+    date = serializers.DateTimeField(source="created_at")
+
+
+class EmployerDisputeSerializer(serializers.ModelSerializer):
+    employee_id = serializers.IntegerField(source="employee.id", read_only=True)
+    employee_name = serializers.CharField(source="employee.full_name", read_only=True)
+    review = _EmployerDisputeReviewSerializer(read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+
+    class Meta:
+        model = Dispute
+        fields = (
+            "id",
+            "employee_id",
+            "employee_name",
+            "review",
+            "reason",
+            "status",
+            "status_display",
+            "final_decision",
+            "created_at",
         )

@@ -204,3 +204,7 @@ _raw_origins = os.getenv("CORS_ALLOWED_ORIGINS", "")
 CORS_ALLOWED_ORIGINS = [o.strip() for o in _raw_origins.split(",") if o.strip()]
 CORS_ALLOW_ALL_ORIGINS = os.getenv("CORS_ALLOW_ALL_ORIGINS", "False").lower() == "true"
 CORS_ALLOW_CREDENTIALS = True
+
+# Performance Review Schedule
+REVIEW_DUE_MONTHS = int(os.getenv("REVIEW_DUE_MONTHS", "6"))
+REVIEW_DUE_SOON_DAYS = int(os.getenv("REVIEW_DUE_SOON_DAYS", "7"))

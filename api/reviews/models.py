@@ -37,7 +37,7 @@ class PerformanceReview(BaseModel):
     rating = models.PositiveSmallIntegerField(
         validators=[MinValueValidator(1), MaxValueValidator(5)]
     )
-    title = models.CharField(max_length=CharFieldSizes.MEDIUM)
+    title = models.CharField(max_length=CharFieldSizes.MEDIUM, null=True, blank=True)
     feedback_text = models.TextField()
     category = models.CharField(
         max_length=CharFieldSizes.SMALL,

@@ -10,15 +10,19 @@ from api.core import helper
 from api.core.mixin import GenericDotsViewSet
 from api.core.permission import IsEmployer
 from api.employers.serializers import (
+    CompanyBankDetailSerializer,
     CompanyEmployeeRecordSerializer,
     CreateEmployeeReviewSerializer,
     EmployeeDetailSerializer,
+    EmployeeReviewStatusSerializer,
     EmployerAddEmployeeSerializer,
+    EmployerDisputeSerializer,
     OnboardEmployeeSerializer,
     ReturnAddedEmployeeSerializer,
     ReturnOnboardedEmployeeSerializer,
 )
 from api.employment.models import EmploymentRecord
+from api.disputes.models import Dispute
 from api.reviews.serializers import PerformanceReviewSerializer
 
 
@@ -132,3 +136,85 @@ class EmployerCreateReviewViewSet(GenericDotsViewSet):
         serializer.is_valid(raise_exception=True)
         review = serializer.save()
         return helper.SuccessResponse(PerformanceReviewSerializer(review).data)
+
+
+class EmployeeReviewStatusViewSet(ListModelMixin, GenericDotsViewSet):
+    serializer_class = EmployeeReviewStatusSerializer
+    permission_classes = [IsEmployer]
+
+    def get_queryset(self):
+        from datetime import timedelta
+        from django.conf import settings
+        from django.db.models import Exists, OuterRef, Q
+        from django.db.models.expressions import RawSQL
+        from api.reviews.models import PerformanceReview
+
+        company = self.request.user.companies.first()
+        if not company:
+            return EmploymentRecord.objects.none()
+
+        due_months = getattr(settings, "REVIEW_DUE_MONTHS", 6)
+        due_soon_days = getattr(settings, "REVIEW_DUE_SOON_DAYS", 7)
+        today = date.today()
+        due_soon_cutoff = today + timedelta(days=due_soon_days)
+
+        has_reviewed = Exists(
+            PerformanceReview.objects.filter(employment_record=OuterRef("pk"))
+        )
+        review_due_date = RawSQL(
+            f"start_date + INTERVAL '{due_months} months'", []
+        )
+
+        qs = (
+            EmploymentRecord.objects
+            .filter(company=company, status=EmploymentRecord.Status.ACTIVE)
+            .select_related("employee", "employee__user")
+            .annotate(has_reviewed=has_reviewed, review_due_date=review_due_date)
+            .filter(has_reviewed=False)
+        )
+
+        status_filter = self.request.query_params.get("status")
+        if status_filter == "overdue":
+            qs = qs.filter(review_due_date__lt=today)
+        elif status_filter == "due_soon":
+            qs = qs.filter(review_due_date__gte=today, review_due_date__lte=due_soon_cutoff)
+        elif status_filter == "upcoming":
+            import calendar
+            month_end = date(
+                today.year, today.month,
+                calendar.monthrange(today.year, today.month)[1]
+            )
+            qs = qs.filter(review_due_date__gt=due_soon_cutoff, review_due_date__lte=month_end)
+
+        return qs.order_by("review_due_date")
+
+
+class EmployerDisputeListViewSet(ListModelMixin, GenericDotsViewSet):
+    serializer_class = EmployerDisputeSerializer
+    permission_classes = [IsEmployer]
+
+    def get_queryset(self):
+        company = self.request.user.companies.first()
+        if not company:
+            return Dispute.objects.none()
+        return (
+            Dispute.objects
+            .filter(company=company, dispute_type=Dispute.DisputeType.REVIEW)
+            .select_related("employee", "review")
+            .order_by("-created_at")
+        )
+
+
+class EmployerBankDetailViewSet(GenericDotsViewSet):
+    permission_classes = [IsEmployer]
+
+    def retrieve(self, request):
+        company = request.user.companies.select_related("bank_detail").first()
+        if not company:
+            return helper.SuccessResponse(None)
+        bank_detail = getattr(company, "bank_detail", None)
+        if not bank_detail:
+            return helper.SuccessResponse(None)
+        return helper.SuccessResponse(
+            CompanyBankDetailSerializer(bank_detail).data
+        )
