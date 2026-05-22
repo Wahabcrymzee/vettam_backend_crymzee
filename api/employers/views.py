@@ -145,7 +145,7 @@ class EmployeeReviewStatusViewSet(ListModelMixin, GenericDotsViewSet):
     def get_queryset(self):
         from datetime import timedelta
         from django.conf import settings
-        from django.db.models import Exists, OuterRef, Q
+        from django.db.models import Exists, OuterRef
         from django.db.models.expressions import RawSQL
         from api.reviews.models import PerformanceReview
 
@@ -158,35 +158,40 @@ class EmployeeReviewStatusViewSet(ListModelMixin, GenericDotsViewSet):
         today = date.today()
         due_soon_cutoff = today + timedelta(days=due_soon_days)
 
+        # has_reviewed: informational annotation — shown in response, not used to filter
         has_reviewed = Exists(
             PerformanceReview.objects.filter(employment_record=OuterRef("pk"))
         )
-        review_due_date = RawSQL(
-            f"start_date + INTERVAL '{due_months} months'", []
+
+        # effective_due_date: use stored review_due_date if set, else compute from start_date
+        effective_due_date = RawSQL(
+            f"COALESCE(review_due_date, start_date + INTERVAL '{due_months} months')",
+            [],
         )
 
         qs = (
             EmploymentRecord.objects
             .filter(company=company, status=EmploymentRecord.Status.ACTIVE)
             .select_related("employee", "employee__user")
-            .annotate(has_reviewed=has_reviewed, review_due_date=review_due_date)
-            .filter(has_reviewed=False)
+            .annotate(
+                has_reviewed=has_reviewed,
+                effective_due_date=effective_due_date,
+            )
         )
 
         status_filter = self.request.query_params.get("status")
         if status_filter == "overdue":
-            qs = qs.filter(review_due_date__lt=today)
+            qs = qs.filter(effective_due_date__lt=today)
         elif status_filter == "due_soon":
-            qs = qs.filter(review_due_date__gte=today, review_due_date__lte=due_soon_cutoff)
-        elif status_filter == "upcoming":
-            import calendar
-            month_end = date(
-                today.year, today.month,
-                calendar.monthrange(today.year, today.month)[1]
+            qs = qs.filter(
+                effective_due_date__gte=today,
+                effective_due_date__lte=due_soon_cutoff,
             )
-            qs = qs.filter(review_due_date__gt=due_soon_cutoff, review_due_date__lte=month_end)
+        elif status_filter == "upcoming":
+            qs = qs.filter(effective_due_date__gt=due_soon_cutoff)
+        # no status → return all active employees
 
-        return qs.order_by("review_due_date")
+        return qs.order_by("effective_due_date")
 
 
 class EmployerDisputeListViewSet(ListModelMixin, GenericDotsViewSet):

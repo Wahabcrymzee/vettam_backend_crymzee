@@ -226,15 +226,21 @@ class OnboardEmployeeSerializer(serializers.Serializer):
         return attrs
 
     def save(self, **kwargs):
+        from dateutil.relativedelta import relativedelta
+        from django.conf import settings
+
         data = self.validated_data
         request = self.context["request"]
+        start_date = data["_employee_profile"].created_at.date()
+        review_due_months = getattr(settings, "REVIEW_DUE_MONTHS", 6)
 
         record = EmploymentRecord.objects.create(
             employee=data["_employee_profile"],
             company=data["_company"],
-            start_date=data["_employee_profile"].created_at.date(),
+            start_date=start_date,
             status=EmploymentRecord.Status.ACTIVE,
             onboarded_by=request.user,
+            review_due_date=start_date + relativedelta(months=review_due_months),
         )
         return record
 
@@ -503,6 +509,20 @@ class EmployeeReviewStatusSerializer(serializers.ModelSerializer):
         )
 
     def _get_due_date(self, obj):
+        import datetime as _dt
+        def _to_date(v):
+            # RawSQL COALESCE returns datetime on some DB drivers; coerce to date
+            if isinstance(v, _dt.datetime):
+                return v.date()
+            return v
+
+        # Prefer the annotation set by the view (most efficient path)
+        if hasattr(obj, "effective_due_date") and obj.effective_due_date:
+            return _to_date(obj.effective_due_date)
+        # Fall back to stored DB field
+        if obj.review_due_date:
+            return _to_date(obj.review_due_date)
+        # Final fallback: compute from start_date (covers any edge cases)
         from dateutil.relativedelta import relativedelta
         from django.conf import settings
         months = getattr(settings, "REVIEW_DUE_MONTHS", 6)

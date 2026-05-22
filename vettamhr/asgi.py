@@ -9,8 +9,24 @@ https://docs.djangoproject.com/en/5.2/howto/deployment/asgi/
 
 import os
 
-from django.core.asgi import get_asgi_application
-
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'vettamhr.settings')
 
-application = get_asgi_application()
+# get_asgi_application() calls django.setup(), which must happen before any
+# Django model or app imports (e.g. consumers, routing).
+from django.core.asgi import get_asgi_application
+django_asgi_app = get_asgi_application()
+
+# Only import routing AFTER django.setup() has run above.
+from channels.routing import ProtocolTypeRouter, URLRouter
+from api.core.ws_middleware import JWTAuthMiddleware
+from api.chat.routing import websocket_urlpatterns as chat_ws
+from api.broadcast.routing import websocket_urlpatterns as broadcast_ws
+
+application = ProtocolTypeRouter({
+    "http": django_asgi_app,
+    "websocket": JWTAuthMiddleware(
+        URLRouter(
+            chat_ws + broadcast_ws
+        )
+    ),
+})

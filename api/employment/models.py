@@ -55,6 +55,7 @@ class EmploymentRecord(BaseModel):
         related_name="offboarded_records",
     )
     notes = models.TextField(null=True, blank=True)
+    review_due_date = models.DateField(null=True, blank=True)
 
     class Meta:
         db_table = "employment_records"

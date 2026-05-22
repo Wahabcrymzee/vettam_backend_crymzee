@@ -4,6 +4,7 @@ from rest_framework import status
 from api.google_recaptcha.models import Recaptcha
 
 
+
 class PlatformMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response

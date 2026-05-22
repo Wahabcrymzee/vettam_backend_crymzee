@@ -36,6 +36,7 @@ CSRF_TRUSTED_ORIGINS = os.getenv('CSRF_TRUSTED_ORIGINS').split(',')
 # Application definition
 
 INSTALLED_APPS = [
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -44,6 +45,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     # Third party
     'corsheaders',
+    'channels',
     'rest_framework',
     'rest_framework_simplejwt',
     'rest_framework_simplejwt.token_blacklist',
@@ -63,6 +65,10 @@ INSTALLED_APPS = [
     'api.employers',
     'api.disputes',
     'api.common',
+    'api.chat',
+    'api.broadcast',
+    'api.notifications',
+    'fcm_django',
 ]
 
 MIDDLEWARE = [
@@ -95,6 +101,7 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'vettamhr.wsgi.application'
+ASGI_APPLICATION = 'vettamhr.asgi.application'
 
 
 # Database
@@ -208,3 +215,48 @@ CORS_ALLOW_CREDENTIALS = True
 # Performance Review Schedule
 REVIEW_DUE_MONTHS = int(os.getenv("REVIEW_DUE_MONTHS", "6"))
 REVIEW_DUE_SOON_DAYS = int(os.getenv("REVIEW_DUE_SOON_DAYS", "7"))
+
+# Base URL (used for building absolute URIs in WebSocket consumers)
+BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
+
+# ── Celery ────────────────────────────────────────────────────────────────────
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://127.0.0.1:6379/1")
+CELERY_RESULT_BACKEND = os.getenv("CELERY_BROKER_URL", "redis://127.0.0.1:6379/1")
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_TIMEZONE = TIME_ZONE
+
+from celery.schedules import crontab
+CELERY_BEAT_SCHEDULE = {
+    "send-review-due-reminders-daily": {
+        "task": "api.notifications.tasks.send_review_due_reminders",
+        "schedule": crontab(hour=9, minute=0),
+    },
+}
+
+# ── Firebase / FCM ────────────────────────────────────────────────────────────
+FIREBASE_CREDENTIALS_PATH = os.getenv("FIREBASE_CREDENTIALS_PATH", "")
+if FIREBASE_CREDENTIALS_PATH:
+    import firebase_admin
+    from firebase_admin import credentials as fb_credentials
+    if not firebase_admin._apps:
+        _cred = fb_credentials.Certificate(FIREBASE_CREDENTIALS_PATH)
+        firebase_admin.initialize_app(_cred)
+
+FCM_DJANGO_SETTINGS = {
+    "DEFAULT_FIREBASE_APP": None,
+    "APP_VERBOSE_NAME": "VettamHR",
+    "ONE_DEVICE_PER_USER": False,
+    "DELETE_INACTIVE_DEVICES": False,
+}
+
+# Django Channels — Redis channel layer
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [(os.getenv("REDIS_HOST", "127.0.0.1"), int(os.getenv("REDIS_PORT", "6379")))],
+        },
+    },
+}
