@@ -173,6 +173,53 @@ class ReturnAddedEmployeeSerializer(serializers.ModelSerializer):
 # Onboard Employee
 # ---------------------------------------------------------------------------
 
+class EmployeeLookupSerializer(serializers.ModelSerializer):
+    """Returned by GET /employer/employees/onboard/?nin_number=&phone_number="""
+    email = serializers.EmailField(source="user.email", read_only=True)
+    phone_number = serializers.CharField(source="user.phone_number", read_only=True)
+    profile_picture = serializers.SerializerMethodField()
+    full_name = serializers.CharField(read_only=True)
+    already_onboarded = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EmployeeProfile
+        fields = (
+            "id",
+            "full_name",
+            "first_name",
+            "last_name",
+            "email",
+            "phone_number",
+            "nin_number",
+            "date_of_birth",
+            "designation",
+            "industry",
+            "profile_picture",
+            "already_onboarded",
+        )
+
+    def get_profile_picture(self, obj):
+        request = self.context.get("request")
+        if obj.profile_picture:
+            from django.conf import settings as django_settings
+            base = getattr(django_settings, "BASE_URL", "").rstrip("/")
+            return f"{base}{obj.profile_picture.url}"
+        return None
+
+    def get_already_onboarded(self, obj):
+        """True if this employee is already actively employed at the requesting employer's company."""
+        request = self.context.get("request")
+        if not request:
+            return False
+        company = request.user.companies.first()
+        if not company:
+            return False
+        return EmploymentRecord.objects.filter(
+            employee=obj,
+            company=company,
+            status=EmploymentRecord.Status.ACTIVE,
+        ).exists()
+
 class OnboardEmployeeSerializer(serializers.Serializer):
     nin_number = serializers.CharField(
         required=True,
@@ -181,6 +228,25 @@ class OnboardEmployeeSerializer(serializers.Serializer):
     phone_number = serializers.CharField(
         required=True,
         error_messages={"required": "Phone number is required.", "blank": "Phone number is required."},
+    )
+    designation = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        default=None,
+        help_text="Defaults to the designation on the employee's profile if not provided.",
+    )
+    employment_type = serializers.ChoiceField(
+        choices=EmploymentRecord.EmploymentType.choices,
+        required=False,
+        default=EmploymentRecord.EmploymentType.FULL_TIME,
+    )
+    salary = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+        default=None,
     )
 
     def validate(self, attrs):
@@ -231,16 +297,23 @@ class OnboardEmployeeSerializer(serializers.Serializer):
 
         data = self.validated_data
         request = self.context["request"]
-        start_date = data["_employee_profile"].created_at.date()
+        employee_profile = data["_employee_profile"]
+        start_date = employee_profile.created_at.date()
         review_due_months = getattr(settings, "REVIEW_DUE_MONTHS", 6)
 
+        # Use provided designation, falling back to the one on the employee's profile
+        designation = data.get("designation") or employee_profile.designation
+
         record = EmploymentRecord.objects.create(
-            employee=data["_employee_profile"],
+            employee=employee_profile,
             company=data["_company"],
             start_date=start_date,
             status=EmploymentRecord.Status.ACTIVE,
             onboarded_by=request.user,
             review_due_date=start_date + relativedelta(months=review_due_months),
+            designation=designation,
+            employment_type=data.get("employment_type", EmploymentRecord.EmploymentType.FULL_TIME),
+            salary=data.get("salary"),
         )
         return record
 
@@ -249,6 +322,7 @@ class ReturnOnboardedEmployeeSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source="employee.full_name", read_only=True)
     employee_nin = serializers.CharField(source="employee.nin_number", read_only=True)
     company_name = serializers.CharField(source="company.company_name", read_only=True)
+    industry = serializers.CharField(source="employee.industry", read_only=True)
     employment_type_display = serializers.CharField(
         source="get_employment_type_display", read_only=True
     )
@@ -261,7 +335,7 @@ class ReturnOnboardedEmployeeSerializer(serializers.ModelSerializer):
             "employee_name",
             "employee_nin",
             "company_name",
-            "department",
+            "industry",
             "designation",
             "employment_type",
             "employment_type_display",
@@ -287,6 +361,7 @@ class CompanyEmployeeRecordSerializer(serializers.ModelSerializer):
     employment_type_display = serializers.CharField(
         source="get_employment_type_display", read_only=True
     )
+    industry = serializers.CharField(source="employee.industry", read_only=True)
     profile_picture = serializers.SerializerMethodField()
     overall_rating = serializers.SerializerMethodField()
 
@@ -303,7 +378,7 @@ class CompanyEmployeeRecordSerializer(serializers.ModelSerializer):
             "nin_number",
             "profile_picture",
             "overall_rating",
-            "department",
+            "industry",
             "designation",
             "employment_type",
             "employment_type_display",

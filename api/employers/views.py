@@ -9,11 +9,13 @@ from rest_framework.response import Response
 from api.core import helper
 from api.core.mixin import GenericDotsViewSet
 from api.core.permission import IsEmployer
+from api.core.utils import DotsValidationError
 from api.employers.serializers import (
     CompanyBankDetailSerializer,
     CompanyEmployeeRecordSerializer,
     CreateEmployeeReviewSerializer,
     EmployeeDetailSerializer,
+    EmployeeLookupSerializer,
     EmployeeReviewStatusSerializer,
     EmployerAddEmployeeSerializer,
     EmployerDisputeSerializer,
@@ -21,9 +23,40 @@ from api.employers.serializers import (
     ReturnAddedEmployeeSerializer,
     ReturnOnboardedEmployeeSerializer,
 )
+from api.employees.models import EmployeeProfile
 from api.employment.models import EmploymentRecord
 from api.disputes.models import Dispute
 from api.reviews.serializers import PerformanceReviewSerializer
+
+
+class EmployeeLookupViewSet(GenericDotsViewSet):
+    """POST /employer/employees/lookup/  — look up a user by NIN + phone number before onboarding."""
+    permission_classes = [IsEmployer]
+
+    def create(self, request, *args, **kwargs):
+        nin_number = (request.data.get("nin_number") or "").strip()
+        phone_number = (request.data.get("phone_number") or "").strip()
+
+        if not nin_number or not phone_number:
+            raise DotsValidationError(
+                {"detail": ["Both nin_number and phone_number are required."]}
+            )
+
+        try:
+            employee_profile = EmployeeProfile.objects.select_related("user").get(
+                nin_number=nin_number
+            )
+        except EmployeeProfile.DoesNotExist:
+            raise DotsValidationError({"nin_number": ["No user found with this NIN number."]})
+
+        stored_phone = (employee_profile.user.phone_number or "").strip()
+        if stored_phone != phone_number:
+            raise DotsValidationError(
+                {"phone_number": ["Phone number does not match the user on record."]}
+            )
+
+        serializer = EmployeeLookupSerializer(employee_profile, context={"request": request})
+        return helper.SuccessResponse(serializer.data)
 
 
 class EmployerManageEmployeeViewSet(GenericDotsViewSet):
