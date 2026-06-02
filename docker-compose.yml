@@ -18,7 +18,7 @@ services:
     command: >
       sh -c "python manage.py migrate --noinput &&
              python manage.py collectstatic --noinput &&
-             gunicorn vettamhr.wsgi:application --bind 0.0.0.0:8000 --timeout 200" 
+             daphne -b 0.0.0.0 -p 8000 vettamhr.asgi:application" 
     # command: python manage.py runserver 0.0.0.0:8000
     ports:
       - "${APP_PORT}:8000"
