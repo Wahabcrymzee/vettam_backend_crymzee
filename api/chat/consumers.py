@@ -13,12 +13,21 @@ User = get_user_model()
 # ------------------- VettamHR Profile Helpers -------------------
 
 @database_sync_to_async
-def get_user_display_name(user) -> str:
-    """Return full name from employee_profile, fallback to email."""
+def get_user_name_details(user) -> dict:
+    """Return chat-safe sender name fields."""
     try:
-        return user.employee_profile.full_name
+        profile = user.employee_profile
+        return {
+            "first_name": profile.first_name,
+            "last_name": profile.last_name,
+            "full_name": profile.full_name,
+        }
     except Exception:
-        return user.email
+        return {
+            "first_name": None,
+            "last_name": None,
+            "full_name": user.email,
+        }
 
 
 @database_sync_to_async
@@ -144,7 +153,7 @@ class Chat(AsyncJsonWebsocketConsumer):
             await save_chat_message(sender, receiver, message)
 
             # Resolve display fields from VettamHR employee_profile
-            sender_name = await get_user_display_name(sender)
+            sender_names = await get_user_name_details(sender)
             profile_pic_url = await get_user_profile_picture_url(sender)
 
             # Mark as read + send read receipt if receiver is online in same room
@@ -167,7 +176,9 @@ class Chat(AsyncJsonWebsocketConsumer):
                 {
                     "type": "send_msg",
                     "message": message,
-                    "sender": sender_name,
+                    "sender": sender_names["full_name"],
+                    "sender_first_name": sender_names["first_name"],
+                    "sender_last_name": sender_names["last_name"],
                     "sender_id": sender.id,
                     "datetime": str(datetime.now()),
                     "profile_picture": profile_pic_url,
@@ -181,7 +192,9 @@ class Chat(AsyncJsonWebsocketConsumer):
                     {
                         "type": "send_direct_message",
                         "sender_id": sender.id,
-                        "sender": sender_name,
+                        "sender": sender_names["full_name"],
+                        "sender_first_name": sender_names["first_name"],
+                        "sender_last_name": sender_names["last_name"],
                         "message": message,
                         "datetime": str(datetime.now()),
                         "profile_picture": profile_pic_url,
@@ -196,6 +209,8 @@ class Chat(AsyncJsonWebsocketConsumer):
         await self.send(text_data=json.dumps({
             "message": event["message"],
             "sender": event["sender"],
+            "sender_first_name": event["sender_first_name"],
+            "sender_last_name": event["sender_last_name"],
             "sender_id": event["sender_id"],
             "datetime": event["datetime"],
             "profile_picture": event["profile_picture"],
@@ -207,6 +222,8 @@ class Chat(AsyncJsonWebsocketConsumer):
             "type": "direct_message",
             "sender_id": event["sender_id"],
             "sender": event["sender"],
+            "sender_first_name": event["sender_first_name"],
+            "sender_last_name": event["sender_last_name"],
             "message": event["message"],
             "datetime": event["datetime"],
             "profile_picture": event["profile_picture"],

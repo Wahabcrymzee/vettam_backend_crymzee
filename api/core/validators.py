@@ -74,6 +74,13 @@ def validate_nin(value):
     return value
 
 
+def validate_registration_number(value):
+    """Company registration number: ASCII numeric digits only."""
+    if not re.match(r"^[0-9]+$", value):
+        raise serializers.ValidationError("Registration number can only contain numeric values.")
+    return value
+
+
 def validate_profile_picture(value):
     """Only JPG/PNG, max 5MB."""
     allowed_content_types = {'image/jpeg', 'image/png'}

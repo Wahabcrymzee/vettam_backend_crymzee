@@ -129,12 +129,17 @@ class BankDetailSerializer(serializers.Serializer):
     bank_name = serializers.CharField()
     account_name = serializers.CharField()
     account_number = serializers.CharField()
+    account_type = serializers.ChoiceField(choices=EmployeeBankDetail.AccountType.choices)
 
 
 class UpdateBankDetailSerializer(serializers.Serializer):
     bank_name = serializers.CharField(required=False)
     account_name = serializers.CharField(required=False)
     account_number = serializers.CharField(required=False)
+    account_type = serializers.ChoiceField(
+        choices=EmployeeBankDetail.AccountType.choices,
+        required=False,
+    )
 
 
     def save(self, **kwargs):

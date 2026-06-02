@@ -5,7 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from api.chat.models import ChatMessage
 from api.chat.serializers import ChatMessageSerializer, UserRecentChatSerializer
-from api.core.mixin import GenericDotsViewSet, ListModelMixin, ListDotsModelMixin, DestroyDotsModelMixin
+from api.core.mixin import GenericDotsViewSet, ListModelMixin, DestroyDotsModelMixin
 from api.core.utils import DotsValidationError
 
 User = get_user_model()
@@ -53,6 +53,7 @@ class ChatMessageViewSet(GenericDotsViewSet, ListModelMixin):
 
         return (
             User.objects.exclude(id=user.id)
+            .select_related("employee_profile")
             .filter(
                 Q(sent_messages__receiver=user) | Q(received_messages__sender=user)
             )
@@ -66,7 +67,7 @@ class ChatMessageViewSet(GenericDotsViewSet, ListModelMixin):
         )
 
 
-class ChatHistoryView(GenericDotsViewSet, ListDotsModelMixin, DestroyDotsModelMixin):
+class ChatHistoryView(GenericDotsViewSet, ListModelMixin, DestroyDotsModelMixin):
     serializer_class = ChatMessageSerializer
     queryset = ChatMessage.objects.all()
     permission_classes = [IsAuthenticated]
@@ -78,7 +79,7 @@ class ChatHistoryView(GenericDotsViewSet, ListDotsModelMixin, DestroyDotsModelMi
         if not user_id:
             raise DotsValidationError(
                 {"user_id": ["User id is required"]})
-        if user_id == user.id:
+        if user_id == str(user.id):
             raise DotsValidationError({"user_id": ["Invalid User"]})
         try:
             User.objects.get(id=user_id)
@@ -89,6 +90,9 @@ class ChatHistoryView(GenericDotsViewSet, ListDotsModelMixin, DestroyDotsModelMi
         queryset = self.queryset.filter(
             Q(sender=user, receiver_id=user_id) |
             Q(sender_id=user_id, receiver=user)
+        ).select_related(
+            "sender__employee_profile",
+            "receiver__employee_profile",
         ).order_by('created_at')
 
         self.queryset.filter(

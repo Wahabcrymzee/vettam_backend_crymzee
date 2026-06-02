@@ -50,6 +50,7 @@ class EmployeeProfile(BaseModel):
 class EmployeeBankDetail(BaseModel):
     class AccountType(models.TextChoices):
         SAVINGS = "savings", _("Savings")
+        DOMICILIARY = "domiciliary", _("Domiciliary")
         CURRENT = "current", _("Current")
 
     employee = models.OneToOneField(

@@ -31,6 +31,7 @@ class Company(BaseModel):
 class CompanyBankDetail(BaseModel):
     class AccountType(models.TextChoices):
         SAVINGS = "savings", _("Savings")
+        DOMICILIARY = "domiciliary", _("Domiciliary")
         CURRENT = "current", _("Current")
 
     company = models.OneToOneField(

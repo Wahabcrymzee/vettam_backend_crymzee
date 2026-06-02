@@ -154,6 +154,7 @@ class EmployerAddEmployeeSerializer(serializers.Serializer):
 class ReturnAddedEmployeeSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source="user.email", read_only=True)
     phone_number = serializers.CharField(source="user.phone_number", read_only=True)
+    profile_picture = serializers.SerializerMethodField()
 
     class Meta:
         model = EmployeeProfile
@@ -164,9 +165,18 @@ class ReturnAddedEmployeeSerializer(serializers.ModelSerializer):
             "email",
             "phone_number",
             "nin_number",
+            "date_of_birth",
             "designation",
             "industry",
+            "profile_picture",
         )
+
+    def get_profile_picture(self, obj):
+        if obj.profile_picture:
+            from django.conf import settings as django_settings
+            base = getattr(django_settings, "BASE_URL", "").rstrip("/")
+            return f"{base}{obj.profile_picture.url}"
+        return None
 
 
 # ---------------------------------------------------------------------------

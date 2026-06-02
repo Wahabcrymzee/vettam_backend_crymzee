@@ -1,10 +1,12 @@
 import json
+from datetime import datetime
 from asgiref.sync import sync_to_async
 from channels.exceptions import DenyConnection
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth.models import AnonymousUser
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from api.chat.consumers import get_user_name_details, get_user_profile_picture_url
 
 
 class BroadcastConsumer(AsyncWebsocketConsumer):
@@ -53,13 +55,21 @@ class BroadcastConsumer(AsyncWebsocketConsumer):
                 await self.send(json.dumps({"error": "receiver_id and message required"}))
                 return
 
+            sender_names = await get_user_name_details(self.user)
+            profile_pic_url = await get_user_profile_picture_url(self.user)
+
             # Send only to receiver’s group
             await self.channel_layer.group_send(
                 f"user_{receiver_id}",
                 {
                     "type": "send_direct_message",
                     "sender_id": self.user_id,
+                    "sender": sender_names["full_name"],
+                    "sender_first_name": sender_names["first_name"],
+                    "sender_last_name": sender_names["last_name"],
                     "message": message,
+                    "datetime": str(datetime.now()),
+                    "profile_picture": profile_pic_url,
                 },
             )
 

@@ -11,7 +11,12 @@ from api.companies.models import Company, CompanyBankDetail
 from api.core.otp_helper import OTPtypes, get_random_otp
 from api.core.sendmail import send_confirmation_code
 from api.core.utils import DotsValidationError
-from api.core.validators import PasswordValidator, validate_nin, validate_profile_picture
+from api.core.validators import (
+    PasswordValidator,
+    validate_nin,
+    validate_profile_picture,
+    validate_registration_number,
+)
 from api.employees.models import EmployeeProfile
 from api.jwtauth.models import OTP
 from api.users.validators import validate_international_mobile
@@ -297,6 +302,14 @@ class ReturnEmployeeRegistrationSerializer(serializers.ModelSerializer):
 # ---------------------------------------------------------------------------
 
 class EmployerRegistrationSerializer(serializers.ModelSerializer):
+    registration_number = serializers.CharField(
+        required=True,
+        validators=[validate_registration_number],
+        error_messages={
+            "required": "Registration number is required.",
+            "blank": "Registration number is required.",
+        },
+    )
     verification_token = serializers.CharField(write_only=True, required=True)
     password = serializers.CharField(
         write_only=True,

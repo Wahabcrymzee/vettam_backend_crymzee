@@ -7,12 +7,26 @@ User = get_user_model()
 
 
 class ReturnChatUserSerializer(serializers.ModelSerializer):
+    first_name = serializers.SerializerMethodField()
+    last_name = serializers.SerializerMethodField()
     full_name = serializers.SerializerMethodField()
     profile_picture = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ['id', 'full_name', 'email', 'role', 'profile_picture']
+        fields = ['id', 'first_name', 'last_name', 'full_name', 'email', 'role', 'profile_picture']
+
+    def get_first_name(self, obj):
+        try:
+            return obj.employee_profile.first_name
+        except Exception:
+            return None
+
+    def get_last_name(self, obj):
+        try:
+            return obj.employee_profile.last_name
+        except Exception:
+            return None
 
     def get_full_name(self, obj):
         try:
@@ -43,6 +57,8 @@ class ChatMessageSerializer(serializers.ModelSerializer):
 
 
 class UserRecentChatSerializer(serializers.ModelSerializer):
+    first_name = serializers.SerializerMethodField()
+    last_name = serializers.SerializerMethodField()
     full_name = serializers.SerializerMethodField()
     profile_picture = serializers.SerializerMethodField()
     latest_message = serializers.CharField(read_only=True)
@@ -53,6 +69,8 @@ class UserRecentChatSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             'id',
+            'first_name',
+            'last_name',
             'full_name',
             'email',
             'role',
@@ -61,6 +79,18 @@ class UserRecentChatSerializer(serializers.ModelSerializer):
             'message_time',
             'unread_count',
         ]
+
+    def get_first_name(self, obj):
+        try:
+            return obj.employee_profile.first_name
+        except Exception:
+            return None
+
+    def get_last_name(self, obj):
+        try:
+            return obj.employee_profile.last_name
+        except Exception:
+            return None
 
     def get_full_name(self, obj):
         try:
