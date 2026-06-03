@@ -11,6 +11,7 @@ from api.core.validators import validate_nin, validate_profile_picture
 from api.companies.models import Company, CompanyBankDetail
 from api.disputes.models import Dispute
 from api.employees.models import EmployeeProfile
+from api.employers.models import EmployerActivity
 from api.employment.models import EmploymentRecord
 from api.reviews.models import PerformanceReview
 from api.users.validators import validate_international_mobile
@@ -406,6 +407,71 @@ class CompanyEmployeeRecordSerializer(serializers.ModelSerializer):
         result = obj.employee.reviews.filter(is_visible=True).aggregate(avg=Avg("rating"))
         avg = result.get("avg")
         return round(avg, 2) if avg is not None else None
+
+
+class EmployerDashboardTopPerformerSerializer(serializers.ModelSerializer):
+    employee_id = serializers.IntegerField(source="employee.id", read_only=True)
+    full_name = serializers.CharField(source="employee.full_name", read_only=True)
+    designation = serializers.SerializerMethodField()
+    profile_picture = serializers.SerializerMethodField()
+    average_rating = serializers.SerializerMethodField()
+
+    class Meta:
+        model = EmploymentRecord
+        fields = (
+            "id",
+            "employee_id",
+            "full_name",
+            "designation",
+            "profile_picture",
+            "average_rating",
+        )
+
+    def get_designation(self, obj):
+        return obj.designation or obj.employee.designation
+
+    def get_profile_picture(self, obj):
+        pic = obj.employee.profile_picture
+        if not pic:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(pic.url) if request else pic.url
+
+    def get_average_rating(self, obj):
+        avg = getattr(obj, "average_rating", None)
+        return round(avg, 2) if avg is not None else None
+
+
+class EmployerActivitySerializer(serializers.ModelSerializer):
+    action_display = serializers.CharField(source="get_action_display", read_only=True)
+    employee_id = serializers.IntegerField(source="employee.id", read_only=True)
+    employee_name = serializers.CharField(source="employee.full_name", read_only=True)
+    employee_profile_picture = serializers.SerializerMethodField()
+    employment_record_id = serializers.IntegerField(read_only=True)
+    review_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = EmployerActivity
+        fields = (
+            "id",
+            "action",
+            "action_display",
+            "title",
+            "description",
+            "employee_id",
+            "employee_name",
+            "employee_profile_picture",
+            "employment_record_id",
+            "review_id",
+            "metadata",
+            "created_at",
+        )
+
+    def get_employee_profile_picture(self, obj):
+        if not obj.employee or not obj.employee.profile_picture:
+            return None
+        request = self.context.get("request")
+        return request.build_absolute_uri(obj.employee.profile_picture.url) if request else obj.employee.profile_picture.url
 
 
 # ---------------------------------------------------------------------------

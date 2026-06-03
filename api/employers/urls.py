@@ -3,6 +3,7 @@ from django.urls import path
 from api.employers import views
 
 urlpatterns = [
+    path("dashboard/", views.EmployerDashboardViewSet.as_view({"get": "retrieve"}), name="employer-dashboard"),
     path("employees/lookup/", views.EmployeeLookupViewSet.as_view({"post": "create"}), name="employer-employee-lookup"),
     path("employees/add/", views.EmployerManageEmployeeViewSet.as_view({"post": "create"}), name="employer-add-employee"),
     path("employees/onboard/", views.OnboardEmployeeViewSet.as_view({"post": "create"}), name="employer-onboard-employee"),

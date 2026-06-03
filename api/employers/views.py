@@ -1,10 +1,11 @@
 from datetime import date
 
+from django.db.models import Avg, Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import filters
 from rest_framework.decorators import action
 from rest_framework.mixins import ListModelMixin
-from rest_framework.response import Response
 
 from api.core import helper
 from api.core.mixin import GenericDotsViewSet
@@ -15,6 +16,8 @@ from api.employers.serializers import (
     CompanyEmployeeRecordSerializer,
     CreateEmployeeReviewSerializer,
     EmployeeDetailSerializer,
+    EmployerActivitySerializer,
+    EmployerDashboardTopPerformerSerializer,
     EmployeeLookupSerializer,
     EmployeeReviewStatusSerializer,
     EmployerAddEmployeeSerializer,
@@ -24,9 +27,108 @@ from api.employers.serializers import (
     ReturnOnboardedEmployeeSerializer,
 )
 from api.employees.models import EmployeeProfile
+from api.employers.models import EmployerActivity
 from api.employment.models import EmploymentRecord
 from api.disputes.models import Dispute
+from api.reviews.models import PerformanceReview
 from api.reviews.serializers import PerformanceReviewSerializer
+
+
+def record_employer_activity(
+    *,
+    company,
+    actor,
+    action,
+    title,
+    description=None,
+    employee=None,
+    employment_record=None,
+    review=None,
+    metadata=None,
+):
+    if company is None:
+        return None
+    return EmployerActivity.objects.create(
+        company=company,
+        actor=actor,
+        action=action,
+        title=title,
+        description=description,
+        employee=employee,
+        employment_record=employment_record,
+        review=review,
+        metadata=metadata or {},
+    )
+
+
+class EmployerDashboardViewSet(GenericDotsViewSet):
+    permission_classes = [IsEmployer]
+
+    def retrieve(self, request):
+        company = request.user.companies.first()
+        if not company:
+            return helper.SuccessResponse({
+                "total_employees": 0,
+                "new_hires_this_month": 0,
+                "average_rating": None,
+                "top_performers": [],
+                "recent_activities": [],
+            })
+
+        today = timezone.localdate()
+        month_start = today.replace(day=1)
+
+        active_records = EmploymentRecord.objects.filter(
+            company=company,
+            status=EmploymentRecord.Status.ACTIVE,
+        )
+
+        total_employees = active_records.count()
+        new_hires_this_month = active_records.filter(
+            start_date__gte=month_start,
+            start_date__lte=today,
+        ).count()
+
+        average_rating = PerformanceReview.objects.filter(
+            company=company,
+            employment_record__status=EmploymentRecord.Status.ACTIVE,
+            is_visible=True,
+        ).aggregate(avg=Avg("rating"))["avg"]
+
+        top_performers = (
+            active_records
+            .select_related("employee")
+            .annotate(
+                average_rating=Avg(
+                    "reviews__rating",
+                    filter=Q(reviews__is_visible=True),
+                )
+            )
+            .filter(average_rating__isnull=False)
+            .order_by("-average_rating", "employee__first_name", "employee__last_name")[:3]
+        )
+        recent_activities = (
+            EmployerActivity.objects
+            .filter(company=company)
+            .select_related("employee", "employment_record", "review")
+            .order_by("-created_at")[:3]
+        )
+
+        return helper.SuccessResponse({
+            "total_employees": total_employees,
+            "new_hires_this_month": new_hires_this_month,
+            "average_rating": round(average_rating, 2) if average_rating is not None else None,
+            "top_performers": EmployerDashboardTopPerformerSerializer(
+                top_performers,
+                many=True,
+                context={"request": request},
+            ).data,
+            "recent_activities": EmployerActivitySerializer(
+                recent_activities,
+                many=True,
+                context={"request": request},
+            ).data,
+        })
 
 
 class EmployeeLookupViewSet(GenericDotsViewSet):
@@ -68,6 +170,19 @@ class EmployerManageEmployeeViewSet(GenericDotsViewSet):
         serializer = self.get_serializer_create(data=request.data)
         serializer.is_valid(raise_exception=True)
         employee_profile = serializer.save()
+        company = request.user.companies.first()
+        record_employer_activity(
+            company=company,
+            actor=request.user,
+            action=EmployerActivity.Action.EMPLOYEE_ADDED,
+            title="New employee registered",
+            description=f"{employee_profile.full_name} was registered as an employee.",
+            employee=employee_profile,
+            metadata={
+                "employee_id": employee_profile.id,
+                "employee_name": employee_profile.full_name,
+            },
+        )
         return helper.SuccessResponse(
             ReturnAddedEmployeeSerializer(employee_profile).data
         )
@@ -82,6 +197,21 @@ class OnboardEmployeeViewSet(GenericDotsViewSet):
         serializer = self.get_serializer_create(data=request.data)
         serializer.is_valid(raise_exception=True)
         record = serializer.save()
+        record_employer_activity(
+            company=record.company,
+            actor=request.user,
+            action=EmployerActivity.Action.EMPLOYEE_ONBOARDED,
+            title="Employee onboarded",
+            description=f"{record.employee.full_name} was onboarded.",
+            employee=record.employee,
+            employment_record=record,
+            metadata={
+                "employment_record_id": record.id,
+                "employee_id": record.employee_id,
+                "designation": record.designation,
+                "employment_type": record.employment_type,
+            },
+        )
         return helper.SuccessResponse(
             ReturnOnboardedEmployeeSerializer(record).data
         )
@@ -141,6 +271,20 @@ class EmployerEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
         record.end_date = date.today()
         record.offboarded_by = request.user
         record.save(update_fields=["status", "end_date", "offboarded_by"])
+        record_employer_activity(
+            company=record.company,
+            actor=request.user,
+            action=EmployerActivity.Action.EMPLOYEE_OFFBOARDED,
+            title="Employee offboarded",
+            description=f"{record.employee.full_name} was offboarded.",
+            employee=record.employee,
+            employment_record=record,
+            metadata={
+                "employment_record_id": record.id,
+                "employee_id": record.employee_id,
+                "end_date": record.end_date.isoformat(),
+            },
+        )
         return helper.SuccessResponse({"message": "Employee offboarded successfully."})
 
     @action(detail=True, methods=["GET"], url_path="detail")
@@ -168,6 +312,22 @@ class EmployerCreateReviewViewSet(GenericDotsViewSet):
         serializer = self.get_serializer_create(data=request.data)
         serializer.is_valid(raise_exception=True)
         review = serializer.save()
+        record_employer_activity(
+            company=review.company,
+            actor=request.user,
+            action=EmployerActivity.Action.REVIEW_CREATED,
+            title="Performance review submitted",
+            description=f"{review.employee.full_name} received a {review.rating}/5 review.",
+            employee=review.employee,
+            employment_record=review.employment_record,
+            review=review,
+            metadata={
+                "review_id": review.id,
+                "employment_record_id": review.employment_record_id,
+                "employee_id": review.employee_id,
+                "rating": review.rating,
+            },
+        )
         return helper.SuccessResponse(PerformanceReviewSerializer(review).data)
 
 
