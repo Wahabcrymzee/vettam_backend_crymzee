@@ -9,4 +9,5 @@ urlpatterns = [
     path("employer/", include("api.employers.urls")),
     path("chat/", include("api.chat.urls")),
     path("notifications/", include("api.notifications.urls")),
+    path("support/", include("api.support.urls")),
 ]

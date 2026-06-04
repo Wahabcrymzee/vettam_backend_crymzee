@@ -554,6 +554,7 @@ class EmployeeDetailSerializer(serializers.ModelSerializer):
             "status",
             "status_display",
             "notes",
+            "offboard_review",
             # bank
             "bank_detail",
             # ratings
@@ -591,6 +592,16 @@ class EmployeeDetailSerializer(serializers.ModelSerializer):
     def get_reviews(self, obj):
         qs = obj.reviews.filter(is_visible=True).order_by("-created_at")
         return _ReviewSerializer(qs, many=True).data
+
+
+# ---------------------------------------------------------------------------
+# Offboard Employee
+# ---------------------------------------------------------------------------
+
+class OffboardEmployeeSerializer(serializers.Serializer):
+    review = serializers.CharField(
+        help_text="Final comments on the employee at offboarding.",
+    )
 
 
 # ---------------------------------------------------------------------------

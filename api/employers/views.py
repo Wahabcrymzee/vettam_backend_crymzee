@@ -22,6 +22,7 @@ from api.employers.serializers import (
     EmployeeReviewStatusSerializer,
     EmployerAddEmployeeSerializer,
     EmployerDisputeSerializer,
+    OffboardEmployeeSerializer,
     OnboardEmployeeSerializer,
     ReturnAddedEmployeeSerializer,
     ReturnOnboardedEmployeeSerializer,
@@ -267,10 +268,16 @@ class EmployerEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
             company=company,
             status=EmploymentRecord.Status.ACTIVE,
         )
+        serializer = OffboardEmployeeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        review_text = serializer.validated_data["review"]
         record.status = EmploymentRecord.Status.OFFBOARDED
         record.end_date = date.today()
         record.offboarded_by = request.user
-        record.save(update_fields=["status", "end_date", "offboarded_by"])
+        record.offboard_review = review_text
+        record.save(
+            update_fields=["status", "end_date", "offboarded_by", "offboard_review"]
+        )
         record_employer_activity(
             company=record.company,
             actor=request.user,
@@ -283,6 +290,7 @@ class EmployerEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
                 "employment_record_id": record.id,
                 "employee_id": record.employee_id,
                 "end_date": record.end_date.isoformat(),
+                "offboard_review": review_text,
             },
         )
         return helper.SuccessResponse({"message": "Employee offboarded successfully."})

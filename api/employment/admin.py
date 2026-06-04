@@ -18,7 +18,8 @@ class EmploymentRecordAdmin(admin.ModelAdmin):
         ("Employment", {
             "fields": (
                 "employee", "company", "department", "designation",
-                "employment_type", "salary", "start_date", "end_date", "status", "notes",
+                "employment_type", "salary", "start_date", "end_date", "status",
+                "notes", "offboard_review",
             ),
         }),
         ("Review Schedule", {
