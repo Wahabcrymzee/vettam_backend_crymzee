@@ -247,6 +247,12 @@ class OnboardEmployeeSerializer(serializers.Serializer):
         default=None,
         help_text="Defaults to the designation on the employee's profile if not provided.",
     )
+    department = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        default=None,
+    )
     employment_type = serializers.ChoiceField(
         choices=EmploymentRecord.EmploymentType.choices,
         required=False,
@@ -322,6 +328,7 @@ class OnboardEmployeeSerializer(serializers.Serializer):
             status=EmploymentRecord.Status.ACTIVE,
             onboarded_by=request.user,
             review_due_date=start_date + relativedelta(months=review_due_months),
+            department=data.get("department") or None,
             designation=designation,
             employment_type=data.get("employment_type", EmploymentRecord.EmploymentType.FULL_TIME),
             salary=data.get("salary"),
@@ -347,6 +354,7 @@ class ReturnOnboardedEmployeeSerializer(serializers.ModelSerializer):
             "employee_nin",
             "company_name",
             "industry",
+            "department",
             "designation",
             "employment_type",
             "employment_type_display",
