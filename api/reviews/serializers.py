@@ -78,6 +78,7 @@ class RaiseDisputeSerializer(serializers.Serializer):
 
 
 class DisputeSerializer(serializers.ModelSerializer):
+    employer_id = serializers.IntegerField(source="company.owner_user_id", read_only=True)
     review = _DisputeReviewSerializer(read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
 
@@ -85,6 +86,7 @@ class DisputeSerializer(serializers.ModelSerializer):
         model = Dispute
         fields = (
             "id",
+            "employer_id",
             "review",
             "reason",
             "status",

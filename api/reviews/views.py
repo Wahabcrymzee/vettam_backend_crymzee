@@ -54,6 +54,6 @@ class EmployeeDisputeListViewSet(ListModelMixin, GenericDotsViewSet):
                 employee=self.request.user.employee_profile,
                 dispute_type=Dispute.DisputeType.REVIEW,
             )
-            .select_related("review", "review__company")
+            .select_related("review", "review__company", "company", "company__owner_user")
             .order_by("-created_at")
         )
