@@ -1,4 +1,4 @@
-﻿import re
+import re
 from datetime import timedelta
 from hmac import compare_digest
 
@@ -300,6 +300,21 @@ class ReturnEmployeeRegistrationSerializer(serializers.ModelSerializer):
 # ---------------------------------------------------------------------------
 # Employer / Company Registration
 # ---------------------------------------------------------------------------
+
+class ValidateEmployerBusinessEmailSerializer(serializers.Serializer):
+    business_email = serializers.EmailField()
+
+    def validate_business_email(self, value):
+        if Company.objects.filter(business_email__iexact=value).exists():
+            raise DotsValidationError(
+                {"business_email": ["Company with this business email already exists."]}
+            )
+        if User.objects.filter(email__iexact=value, role=User.Role.EMPLOYER).exists():
+            raise DotsValidationError(
+                {"business_email": ["Company with this business email already exists."]}
+            )
+        return value
+
 
 class EmployerRegistrationSerializer(serializers.ModelSerializer):
     registration_number = serializers.CharField(

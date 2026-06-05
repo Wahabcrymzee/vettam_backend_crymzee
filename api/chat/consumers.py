@@ -55,14 +55,6 @@ def save_chat_message(sender, receiver, message):
     return chat.id
 
 
-@database_sync_to_async
-def mark_messages_as_read(sender, receiver):
-    """Mark all unread messages from sender → receiver as read."""
-    ChatMessage.objects.filter(
-        sender=sender, receiver=receiver, is_read=False
-    ).update(is_read=True)
-
-
 # ------------------- Presence Tracker -------------------
 
 ROOM_PRESENCE = {}
@@ -156,20 +148,6 @@ class Chat(AsyncJsonWebsocketConsumer):
             sender_names = await get_user_name_details(sender)
             profile_pic_url = await get_user_profile_picture_url(sender)
 
-            # Mark as read + send read receipt if receiver is online in same room
-            if is_user_in_room(receiver.id, self.room_group_name):
-                await mark_messages_as_read(sender, receiver)
-
-                await self.channel_layer.group_send(
-                    f"user_{sender.id}",
-                    {
-                        "type": "read_receipt",
-                        "reader_id": receiver.id,
-                        "chat_with": sender.id,
-                        "datetime": str(datetime.now()),
-                    },
-                )
-
             # Always broadcast to chat room
             await self.channel_layer.group_send(
                 self.room_group_name,
@@ -227,13 +205,4 @@ class Chat(AsyncJsonWebsocketConsumer):
             "message": event["message"],
             "datetime": event["datetime"],
             "profile_picture": event["profile_picture"],
-        }))
-
-    async def read_receipt(self, event):
-        """Notify sender that messages were read."""
-        await self.send(text_data=json.dumps({
-            "type": "read_receipt",
-            "reader_id": event["reader_id"],
-            "chat_with": event["chat_with"],
-            "datetime": event["datetime"],
         }))

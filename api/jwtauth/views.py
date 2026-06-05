@@ -1,4 +1,4 @@
-﻿from django.contrib.auth import get_user_model
+from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -18,6 +18,7 @@ from api.jwtauth.serializer import (
     EmployeeRegistrationSerializer,
     EmployerLoginSerializer,
     EmployerRegistrationSerializer,
+    ValidateEmployerBusinessEmailSerializer,
     OTPSerializer,
     PasswordResetSerializer,
     ReturnEmployeeRegistrationSerializer,
@@ -89,6 +90,18 @@ class EmployeeRegistrationViewSet(GenericDotsViewSet):
                 "refresh": str(refresh),
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+class ValidateEmployerBusinessEmailViewSet(GenericDotsViewSet):
+    serializer_class = ValidateEmployerBusinessEmailSerializer
+    permission_classes = [AllowAny]
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return helper.SuccessResponse(
+            {"message": "Business email is available.", "business_email": serializer.validated_data["business_email"]}
         )
 
 

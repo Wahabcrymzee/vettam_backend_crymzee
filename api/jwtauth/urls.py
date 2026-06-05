@@ -11,6 +11,11 @@ urlpatterns = [
     path("", include(router.urls)),
     # Registration
     path("register/employee/", views.EmployeeRegistrationViewSet.as_view({"post": "create"}), name="employee-register"),
+    path(
+        "register/employer/validate-business-email/",
+        views.ValidateEmployerBusinessEmailViewSet.as_view({"post": "create"}),
+        name="employer-validate-business-email",
+    ),
     path("register/employer/", views.EmployerRegistrationViewSet.as_view({"post": "create"}), name="employer-register"),
     # Login
     path("login/employee/", views.EmployeeLoginViewSet.as_view(), name="employee-login"),
