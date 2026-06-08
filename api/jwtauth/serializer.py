@@ -544,15 +544,51 @@ class EmployerLoginSerializer(BaseLoginSerializer):
         return validate_attrs
 
 
-class AdminLoginSerializer(BaseLoginSerializer):
-    class Meta:
-        ref_name = "Admin_Login"
+class AdminLoginSerializer(serializers.Serializer):
+    """Admin login - only requires email and password, role is auto-determined"""
+    email = serializers.EmailField(
+        required=True,
+        error_messages={"required": "Email is required.", "blank": "Email is required."},
+    )
+    password = serializers.CharField(
+        write_only=True,
+        required=True,
+        error_messages={"required": "Password is required.", "blank": "Password is required."},
+    )
 
     def validate(self, attrs):
-        validate_attrs = super().validate(attrs)
-        if self.user.role != User.Role.ADMIN:
+        """Validate credentials without requiring role parameter"""
+        email = attrs.get("email", "").lower()
+        password = attrs.get("password", "")
+        
+        # Find user by email and admin role
+        user = User.objects.filter(email=email, role=User.Role.ADMIN).first()
+        
+        if not user:
             raise DotsValidationError({"credentials": ["Invalid admin credentials."]})
-        return validate_attrs
+        
+        if not user.is_active:
+            raise DotsValidationError({"credentials": ["Your account is inactive. Please contact support."]})
+        
+        if not user.check_password(password):
+            raise DotsValidationError({"credentials": ["Invalid admin credentials."]})
+        
+        # Update last login
+        user.last_login = timezone.now()
+        user.updated_at = timezone.now()
+        user.save(update_fields=["last_login", "updated_at"])
+        
+        # Generate tokens
+        from rest_framework_simplejwt.tokens import RefreshToken
+        refresh = RefreshToken.for_user(user)
+        refresh["role"] = user.role
+        
+        attrs["access"] = str(refresh.access_token)
+        attrs["refresh"] = str(refresh)
+        attrs["user"] = ReturnUserSerializer(user).data
+        attrs["role"] = user.role
+        
+        return attrs
 
 
 # ---------------------------------------------------------------------------

@@ -63,7 +63,7 @@ python manage.py create_superadmin --email superadmin@vettamhr.com --password Yo
 ```
 
 ### 3. Test Login Flow
-1. Use existing admin login: `POST /api/auth/login/admin/`
+1. Use existing admin login: `POST /api/auth/login/admin/` **(Email and password only)**
 2. Get admin profile: `GET /api/admin/me/`
 
 ## Admin Role Permissions
