@@ -134,6 +134,7 @@ class EmployerDashboardViewSet(GenericDotsViewSet):
 
 class EmployeeLookupViewSet(GenericDotsViewSet):
     """POST /employer/employees/lookup/  — look up a user by NIN + phone number before onboarding."""
+    serializer_class = EmployeeLookupSerializer
     permission_classes = [IsEmployer]
 
     def create(self, request, *args, **kwargs):

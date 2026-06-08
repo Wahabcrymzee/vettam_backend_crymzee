@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     'api.broadcast',
     'api.notifications',
     'api.support',
+    'api.admins',
     'fcm_django',
 ]
 
