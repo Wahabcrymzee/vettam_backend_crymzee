@@ -1,6 +1,6 @@
 from django.urls import path
 
-from api.admins.views import auth, invitations, dashboard, companies
+from api.admins.views import auth, invitations, dashboard, companies, employees
 
 urlpatterns = [
     # Authentication & Profile
@@ -81,5 +81,35 @@ urlpatterns = [
         "companies/<int:pk>/deactivate/", 
         companies.AdminCompanyViewSet.as_view({"patch": "deactivate"}), 
         name="admin-company-deactivate"
+    ),
+    
+    # Employee Management
+    path(
+        "employees/",
+        employees.AdminEmployeeViewSet.as_view({"get": "list"}),
+        name="admin-employees"
+    ),
+    path(
+        "employees/stats/",
+        employees.AdminEmployeeViewSet.as_view({"get": "stats"}),
+        name="admin-employees-stats"
+    ),
+    path(
+        "employees/<int:pk>/",
+        employees.AdminEmployeeViewSet.as_view({
+            "get": "retrieve",
+            "patch": "partial_update"
+        }),
+        name="admin-employee-detail"
+    ),
+    path(
+        "employees/<int:pk>/activate/",
+        employees.AdminEmployeeViewSet.as_view({"patch": "activate"}),
+        name="admin-employee-activate"
+    ),
+    path(
+        "employees/<int:pk>/deactivate/",
+        employees.AdminEmployeeViewSet.as_view({"patch": "deactivate"}),
+        name="admin-employee-deactivate"
     ),
 ]

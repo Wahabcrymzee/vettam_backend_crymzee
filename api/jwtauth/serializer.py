@@ -453,7 +453,7 @@ class ReturnEmployerRegistrationSerializer(serializers.ModelSerializer):
 class ReturnUserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ["id", "email", "phone_number", "role", "is_verified"]
+        fields = ["id", "email", "phone_number", "is_verified"]
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
@@ -586,7 +586,7 @@ class AdminLoginSerializer(serializers.Serializer):
         attrs["access"] = str(refresh.access_token)
         attrs["refresh"] = str(refresh)
         attrs["user"] = ReturnUserSerializer(user).data
-        attrs["role"] = user.role
+        # attrs["role"] = user.role
         
         return attrs
 
