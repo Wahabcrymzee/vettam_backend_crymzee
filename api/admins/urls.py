@@ -1,6 +1,6 @@
 from django.urls import path
 
-from api.admins.views import auth, invitations, dashboard, companies, employees
+from api.admins.views import auth, invitations, dashboard, companies, employees, disputes
 
 urlpatterns = [
     # Authentication & Profile
@@ -111,5 +111,50 @@ urlpatterns = [
         "employees/<int:pk>/deactivate/",
         employees.AdminEmployeeViewSet.as_view({"patch": "deactivate"}),
         name="admin-employee-deactivate"
+    ),
+    
+    # Dispute Management
+    path(
+        "disputes/",
+        disputes.AdminDisputeViewSet.as_view({"get": "list"}),
+        name="admin-disputes"
+    ),
+    path(
+        "disputes/stats/",
+        disputes.AdminDisputeViewSet.as_view({"get": "stats"}),
+        name="admin-disputes-stats"
+    ),
+    path(
+        "disputes/closed/",
+        disputes.AdminDisputeViewSet.as_view({"get": "closed"}),
+        name="admin-disputes-closed"
+    ),
+    path(
+        "disputes/<int:pk>/",
+        disputes.AdminDisputeViewSet.as_view({
+            "get": "retrieve",
+            "patch": "partial_update"
+        }),
+        name="admin-dispute-detail"
+    ),
+    path(
+        "disputes/<int:pk>/resolve/",
+        disputes.AdminDisputeViewSet.as_view({"post": "resolve"}),
+        name="admin-dispute-resolve"
+    ),
+    path(
+        "disputes/<int:pk>/urgent/",
+        disputes.AdminDisputeViewSet.as_view({"patch": "urgent"}),
+        name="admin-dispute-urgent"
+    ),
+    
+    # Dispute Messages
+    path(
+        "disputes/<int:dispute_pk>/messages/",
+        disputes.AdminDisputeMessageViewSet.as_view({
+            "get": "list",
+            "post": "create"
+        }),
+        name="admin-dispute-messages"
     ),
 ]

@@ -8,11 +8,6 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        # Remove the old constraint
-        migrations.RemoveConstraint(
-            model_name='admininvitation',
-            name='unique_pending_invitation_per_email',
-        ),
         # Add the correct constraint
         migrations.AddConstraint(
             model_name='admininvitation',

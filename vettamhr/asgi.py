@@ -21,12 +21,13 @@ from channels.routing import ProtocolTypeRouter, URLRouter
 from api.core.ws_middleware import JWTAuthMiddleware
 from api.chat.routing import websocket_urlpatterns as chat_ws
 from api.broadcast.routing import websocket_urlpatterns as broadcast_ws
+from api.disputes.routing import websocket_urlpatterns as disputes_ws
 
 application = ProtocolTypeRouter({
     "http": django_asgi_app,
     "websocket": JWTAuthMiddleware(
         URLRouter(
-            chat_ws + broadcast_ws
+            chat_ws + broadcast_ws + disputes_ws
         )
     ),
 })
