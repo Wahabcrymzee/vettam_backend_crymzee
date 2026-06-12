@@ -275,7 +275,7 @@ class AdminEmployeeReviewSerializer(serializers.ModelSerializer):
             if hasattr(obj.reviewer, 'admin_profile'):
                 admin = obj.reviewer.admin_profile
                 return f"{admin.first_name} {admin.last_name}"
-            return obj.reviewer.username
+            return obj.reviewer.email
         return "Anonymous"
     
     def get_rating_display(self, obj):
