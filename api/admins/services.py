@@ -12,9 +12,9 @@ def send_admin_invitation_email(invitation):
     """
     try:
         # Build invitation acceptance URL
-        # In production, this should be your frontend URL
-        base_url = getattr(settings, "FRONTEND_URL", "http://localhost:3000")
-        acceptance_url = f"{base_url}/admin/invitations/{invitation.token}/accept"
+        # FRONTEND_URL points to the admin accept-invite page; append the invitation token
+        base_url = getattr(settings, "FRONTEND_URL", "http://localhost:3000").rstrip("/")
+        acceptance_url = f"{base_url}/{invitation.token}"
         
         # Email context
         context = {
