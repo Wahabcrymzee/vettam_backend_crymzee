@@ -108,7 +108,23 @@ class CreateAdminInvitationSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     "You don't have permission to invite this role."
                 )
-        
+
+        # Only one admin per role is allowed at a time (Super Admin, Admin, Dispute Manager)
+        role_label = AdminProfile.AdminRole(value).label
+
+        if AdminProfile.objects.filter(admin_role=value, is_active=True).exists():
+            raise serializers.ValidationError(
+                f"A {role_label} already exists. Only one {role_label} is allowed at a time."
+            )
+
+        if AdminInvitation.objects.filter(
+            admin_role=value, status=AdminInvitation.Status.PENDING
+        ).exists():
+            raise serializers.ValidationError(
+                f"A pending invitation for {role_label} already exists. "
+                "Please wait for it to be accepted or cancel it before sending a new one."
+            )
+
         return value
 
     def create(self, validated_data):

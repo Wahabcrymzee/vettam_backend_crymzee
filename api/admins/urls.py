@@ -112,6 +112,11 @@ urlpatterns = [
         employees.AdminEmployeeViewSet.as_view({"patch": "deactivate"}),
         name="admin-employee-deactivate"
     ),
+    path(
+        "employees/<int:pk>/reviews/",
+        employees.AdminEmployeeViewSet.as_view({"get": "reviews"}),
+        name="admin-employee-reviews"
+    ),
     
     # Dispute Management
     path(

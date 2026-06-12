@@ -13,6 +13,7 @@ from api.admins.serializers.employees import (
     AdminEmployeeDetailSerializer,
     AdminEmployeeUpdateSerializer,
     AdminEmployeeStatsSerializer,
+    AdminEmployeeReviewSerializer,
 )
 from api.employees.models import EmployeeProfile
 from api.employment.models import EmploymentRecord
@@ -141,6 +142,59 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
         
         return helper.SuccessResponse({
             "message": f"Employee '{employee.full_name}' activated successfully."
+        })
+
+    @action(detail=True, methods=["GET"])
+    def reviews(self, request, pk=None):
+        """Get all reviews given to an employee by their current employer"""
+        employee = get_object_or_404(EmployeeProfile, pk=pk)
+        
+        # Get the employee's current active employment record
+        current_employment = EmploymentRecord.objects.filter(
+            employee=employee,
+            status=EmploymentRecord.Status.ACTIVE
+        ).select_related("company").first()
+        
+        if not current_employment:
+            return helper.SuccessResponse({
+                "employee": {
+                    "id": employee.id,
+                    "name": employee.full_name,
+                    "email": employee.user.email,
+                },
+                "message": "Employee is not currently employed",
+                "reviews": [],
+                "total_reviews": 0,
+                "average_rating": None,
+            })
+        
+        # Get all reviews for this employee from the current employer
+        reviews = PerformanceReview.objects.filter(
+            employee=employee,
+            company=current_employment.company,
+            is_visible=True
+        ).select_related("company", "reviewer").order_by("-created_at")
+        
+        # Calculate statistics
+        avg_rating = reviews.aggregate(avg=Avg("rating"))["avg"]
+        
+        serializer = AdminEmployeeReviewSerializer(reviews, many=True)
+        
+        return helper.SuccessResponse({
+            "employee": {
+                "id": employee.id,
+                "name": employee.full_name,
+                "email": employee.user.email,
+                "designation": current_employment.designation,
+                "department": current_employment.department,
+            },
+            "company": {
+                "id": current_employment.company.id,
+                "name": current_employment.company.company_name,
+            },
+            "reviews": serializer.data,
+            "total_reviews": reviews.count(),
+            "average_rating": round(avg_rating, 2) if avg_rating else None,
         })
 
     def _apply_filters(self, queryset, request):

@@ -221,6 +221,9 @@ REVIEW_DUE_SOON_DAYS = int(os.getenv("REVIEW_DUE_SOON_DAYS", "7"))
 # Base URL (used for building absolute URIs in WebSocket consumers)
 BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
 
+# Frontend URL (used for generating invitation links in emails)
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
+
 # ── Celery ────────────────────────────────────────────────────────────────────
 CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://127.0.0.1:6379/1")
 CELERY_RESULT_BACKEND = os.getenv("CELERY_BROKER_URL", "redis://127.0.0.1:6379/1")

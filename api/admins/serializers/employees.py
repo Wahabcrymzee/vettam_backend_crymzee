@@ -243,3 +243,41 @@ class AdminEmployeeStatsSerializer(serializers.Serializer):
     inactive_employees = serializers.IntegerField()
     total_companies = serializers.IntegerField()
     average_rating_all_employees = serializers.FloatField()
+
+
+class AdminEmployeeReviewSerializer(serializers.ModelSerializer):
+    """Serializer for reviews given to an employee by their employer"""
+    reviewer_name = serializers.SerializerMethodField()
+    company_name = serializers.CharField(source="company.company_name", read_only=True)
+    category_display = serializers.CharField(source="get_category_display", read_only=True)
+    rating_display = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = PerformanceReview
+        fields = [
+            "id",
+            "rating",
+            "rating_display",
+            "title",
+            "feedback_text",
+            "category",
+            "category_display",
+            "company_name",
+            "reviewer_name",
+            "is_visible",
+            "created_at",
+            "updated_at",
+        ]
+    
+    def get_reviewer_name(self, obj):
+        """Get reviewer name"""
+        if obj.reviewer:
+            if hasattr(obj.reviewer, 'admin_profile'):
+                admin = obj.reviewer.admin_profile
+                return f"{admin.first_name} {admin.last_name}"
+            return obj.reviewer.username
+        return "Anonymous"
+    
+    def get_rating_display(self, obj):
+        """Format rating with stars"""
+        return f"{obj.rating}/5 ⭐"
