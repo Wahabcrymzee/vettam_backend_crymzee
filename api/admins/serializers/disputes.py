@@ -233,8 +233,10 @@ class AdminDisputeMessageSerializer(serializers.ModelSerializer):
     """Serializer for dispute messages"""
     sender_details = serializers.SerializerMethodField()
     sender_role = serializers.SerializerMethodField()
+    receiver_details = serializers.SerializerMethodField()
+    recipient_type_display = serializers.CharField(source="get_recipient_type_display", read_only=True)
     attachment_url = serializers.SerializerMethodField()
-    
+
     class Meta:
         model = DisputeMessage
         fields = [
@@ -244,10 +246,13 @@ class AdminDisputeMessageSerializer(serializers.ModelSerializer):
             "attachment_url",
             "sender_details",
             "sender_role",
+            "receiver_details",
+            "recipient_type",
+            "recipient_type_display",
             "created_at",
             "updated_at",
         ]
-    
+
     def get_sender_details(self, obj):
         """Get sender details based on their role"""
         user = obj.sender
@@ -284,7 +289,45 @@ class AdminDisputeMessageSerializer(serializers.ModelSerializer):
         """Get sender's role"""
         user = obj.sender
         return user.role
-    
+
+    def get_receiver_details(self, obj):
+        """Get receiver details for this message's conversation thread (employee or employer side)"""
+        dispute = obj.dispute
+
+        if obj.recipient_type == DisputeMessage.RecipientType.EMPLOYER:
+            company = dispute.company
+            if obj.sender_id == company.owner_user_id:
+                return {
+                    "id": None,
+                    "user_id": None,
+                    "name": "Admin",
+                    "role": "admin",
+                }
+            return {
+                "id": company.id,
+                "user_id": company.owner_user_id,
+                "name": company.company_name,
+                "email": company.owner_user.email,
+                "role": "employer",
+            }
+
+        # EMPLOYEE thread
+        employee = dispute.employee
+        if obj.sender_id == employee.user_id:
+            return {
+                "id": None,
+                "user_id": None,
+                "name": "Admin",
+                "role": "admin",
+            }
+        return {
+            "id": employee.id,
+            "user_id": employee.user_id,
+            "name": employee.full_name,
+            "email": employee.user.email,
+            "role": "employee",
+        }
+
     def get_attachment_url(self, obj):
         """Get attachment URL if available"""
         if obj.attachment:
@@ -297,11 +340,13 @@ class AdminDisputeMessageSerializer(serializers.ModelSerializer):
 
 class AdminCreateDisputeMessageSerializer(serializers.ModelSerializer):
     """Serializer for creating dispute messages by admin"""
-    
+
+    recipient_type = serializers.ChoiceField(choices=DisputeMessage.RecipientType.choices, required=True)
+
     class Meta:
         model = DisputeMessage
-        fields = ["message", "attachment"]
-    
+        fields = ["message", "attachment", "recipient_type"]
+
     def validate_message(self, value):
         """Validate message content"""
         if not value or not value.strip():

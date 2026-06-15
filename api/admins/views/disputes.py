@@ -261,15 +261,19 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
 class AdminDisputeMessageViewSet(GenericDotsViewSet):
     """
     Admin Dispute Message Management (REST API).
-    
+
     Note: For real-time messaging, use WebSocket endpoints instead:
     - WS /ws/disputes/<dispute_id>/employee/ - Real-time chat with employee
     - WS /ws/disputes/<dispute_id>/employer/ - Real-time chat with employer
-    
+
     REST API Endpoints (for message history):
     GET /api/admin/disputes/<dispute_id>/messages/ - Get dispute messages
+        Optional query param `recipient_type` = employee|employer to get
+        only the messages for that conversation thread.
     POST /api/admin/disputes/<dispute_id>/messages/ - Send message to dispute
-    
+        Requires `recipient_type` = employee|employer to indicate which
+        conversation thread the message belongs to.
+
     The REST API is useful for retrieving message history,
     while WebSocket is used for real-time communication.
     """
@@ -278,20 +282,27 @@ class AdminDisputeMessageViewSet(GenericDotsViewSet):
 
     def get_queryset(self):
         dispute_id = self.kwargs.get('dispute_pk')
-        return DisputeMessage.objects.filter(
+        queryset = DisputeMessage.objects.filter(
             dispute_id=dispute_id
         ).select_related(
-            "sender", "sender__admin_profile", "sender__employee_profile"
+            "sender", "sender__admin_profile", "sender__employee_profile",
+            "dispute__employee__user", "dispute__company__owner_user",
         ).order_by("created_at")
+
+        recipient_type = self.request.query_params.get('recipient_type')
+        if recipient_type in DisputeMessage.RecipientType.values:
+            queryset = queryset.filter(recipient_type=recipient_type)
+
+        return queryset
 
     def list(self, request, dispute_pk=None):
         """Get all messages for a dispute"""
         # Verify dispute exists and user has access
         dispute = get_object_or_404(Dispute, pk=dispute_pk)
-        
+
         queryset = self.get_queryset()
         serializer = self.get_serializer(queryset, many=True, context={'request': request})
-        
+
         return helper.SuccessResponse({
             "dispute": {
                 "id": dispute.id,

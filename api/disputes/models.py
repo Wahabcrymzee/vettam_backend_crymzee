@@ -78,6 +78,10 @@ class Dispute(BaseModel):
 
 
 class DisputeMessage(BaseModel):
+    class RecipientType(models.TextChoices):
+        EMPLOYEE = "employee", _("Employee")
+        EMPLOYER = "employer", _("Employer")
+
     dispute = models.ForeignKey(
         Dispute,
         on_delete=models.CASCADE,
@@ -87,6 +91,11 @@ class DisputeMessage(BaseModel):
         "users.User",
         on_delete=models.CASCADE,
         related_name="dispute_messages",
+    )
+    recipient_type = models.CharField(
+        max_length=CharFieldSizes.SMALL,
+        choices=RecipientType.choices,
+        default=RecipientType.EMPLOYEE,
     )
     message = models.TextField()
     attachment = models.FileField(

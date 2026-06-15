@@ -65,7 +65,7 @@ def get_dispute(dispute_id):
 
 
 @database_sync_to_async
-def save_dispute_message(dispute_id, sender_id, message_text, recipient_type=None):
+def save_dispute_message(dispute_id, sender_id, message_text, recipient_type):
     """Save message to DisputeMessage table"""
     try:
         dispute = Dispute.objects.get(id=dispute_id)
@@ -73,6 +73,7 @@ def save_dispute_message(dispute_id, sender_id, message_text, recipient_type=Non
             dispute=dispute,
             sender_id=sender_id,
             message=message_text,
+            recipient_type=recipient_type,
         )
         return {
             "id": message.id,
@@ -215,7 +216,8 @@ class DisputeAdminEmployeeChat(AsyncJsonWebsocketConsumer):
         saved_msg = await save_dispute_message(
             self.dispute_id,
             self.user.id,
-            message_text
+            message_text,
+            DisputeMessage.RecipientType.EMPLOYEE,
         )
 
         if not saved_msg:
@@ -364,7 +366,8 @@ class DisputeAdminEmployerChat(AsyncJsonWebsocketConsumer):
         saved_msg = await save_dispute_message(
             self.dispute_id,
             self.user.id,
-            message_text
+            message_text,
+            DisputeMessage.RecipientType.EMPLOYER,
         )
 
         if not saved_msg:
