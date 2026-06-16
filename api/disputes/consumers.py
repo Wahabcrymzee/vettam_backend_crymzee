@@ -98,7 +98,7 @@ def update_dispute_status(dispute_id):
 
 @database_sync_to_async
 def verify_access(user, dispute):
-    """Verify if user has access to this dispute (sync version for async wrapper)"""
+    """Verify if user has access to this dispute"""
     # Admin users always have access
     if hasattr(user, 'admin_profile') and user.admin_profile.is_active:
         return True
@@ -108,19 +108,21 @@ def verify_access(user, dispute):
         return dispute.employee.user_id == user.id
 
     # Employer can only access if it's their company's dispute
-    # Check by user role and if user owns the company in the dispute
     if user.role == User.Role.EMPLOYER:
         return dispute.company.owner_user_id == user.id
 
     return False
 
 
-# ------------------- Dispute Chat Consumer -------------------
+# ===============================================
+# ADMIN TO EMPLOYEE/EMPLOYER CONSUMERS
+# ===============================================
 
 class DisputeAdminEmployeeChat(AsyncJsonWebsocketConsumer):
     """
     WebSocket consumer for admin-employee chat in disputes.
     Room name: dispute_{dispute_id}_employee
+    Admin and employees connect here to communicate.
     """
 
     def __init__(self, *args, **kwargs):
@@ -134,30 +136,22 @@ class DisputeAdminEmployeeChat(AsyncJsonWebsocketConsumer):
         """Handle WebSocket connection"""
         self.user = self.scope["user"]
 
-        # Check authentication
         if self.user.is_anonymous:
             raise DenyConnection({"detail": "Authentication required"})
 
-        # Get dispute ID from URL
         self.dispute_id = int(self.scope["url_route"]["kwargs"]["dispute_id"])
 
-        # Verify dispute exists
         dispute = await get_dispute(self.dispute_id)
         if not dispute:
             raise DenyConnection({"detail": f"Dispute {self.dispute_id} not found"})
 
-        # Verify user has access (admin, employee, or employer)
         has_access = await verify_access(self.user, dispute)
         if not has_access:
             raise DenyConnection({"detail": "Access denied to this dispute"})
 
-        # Get user details
         self.user_details = await get_user_details(self.user)
-
-        # Set room group name for employee chat
         self.room_group_name = f"dispute_{self.dispute_id}_employee"
 
-        # Add to room group
         await self.channel_layer.group_add(
             self.room_group_name,
             self.channel_name
@@ -165,7 +159,6 @@ class DisputeAdminEmployeeChat(AsyncJsonWebsocketConsumer):
 
         await self.accept()
 
-        # Notify others that user joined
         await self.channel_layer.group_send(
             self.room_group_name,
             {
@@ -177,7 +170,6 @@ class DisputeAdminEmployeeChat(AsyncJsonWebsocketConsumer):
     async def disconnect(self, close_code):
         """Handle WebSocket disconnection"""
         if self.room_group_name:
-            # Notify others that user left
             await self.channel_layer.group_send(
                 self.room_group_name,
                 {
@@ -186,7 +178,6 @@ class DisputeAdminEmployeeChat(AsyncJsonWebsocketConsumer):
                 }
             )
 
-            # Remove from room group
             await self.channel_layer.group_discard(
                 self.room_group_name,
                 self.channel_name
@@ -203,7 +194,6 @@ class DisputeAdminEmployeeChat(AsyncJsonWebsocketConsumer):
             })
             return
 
-        # Check if dispute is resolved
         dispute = await get_dispute(self.dispute_id)
         if dispute and dispute.status == Dispute.Status.RESOLVED:
             await self.send_json({
@@ -212,7 +202,6 @@ class DisputeAdminEmployeeChat(AsyncJsonWebsocketConsumer):
             })
             return
 
-        # Save message to database
         saved_msg = await save_dispute_message(
             self.dispute_id,
             self.user.id,
@@ -227,10 +216,8 @@ class DisputeAdminEmployeeChat(AsyncJsonWebsocketConsumer):
             })
             return
 
-        # Update dispute status if needed
         await update_dispute_status(self.dispute_id)
 
-        # Broadcast message to group
         await self.channel_layer.group_send(
             self.room_group_name,
             {
@@ -271,6 +258,7 @@ class DisputeAdminEmployerChat(AsyncJsonWebsocketConsumer):
     """
     WebSocket consumer for admin-employer chat in disputes.
     Room name: dispute_{dispute_id}_employer
+    Admin and employers connect here to communicate.
     """
 
     def __init__(self, *args, **kwargs):
@@ -284,30 +272,22 @@ class DisputeAdminEmployerChat(AsyncJsonWebsocketConsumer):
         """Handle WebSocket connection"""
         self.user = self.scope["user"]
 
-        # Check authentication
         if self.user.is_anonymous:
             raise DenyConnection({"detail": "Authentication required"})
 
-        # Get dispute ID from URL
         self.dispute_id = int(self.scope["url_route"]["kwargs"]["dispute_id"])
 
-        # Verify dispute exists
         dispute = await get_dispute(self.dispute_id)
         if not dispute:
             raise DenyConnection({"detail": f"Dispute {self.dispute_id} not found"})
 
-        # Verify user has access
         has_access = await verify_access(self.user, dispute)
         if not has_access:
             raise DenyConnection({"detail": "Access denied to this dispute"})
 
-        # Get user details
         self.user_details = await get_user_details(self.user)
-
-        # Set room group name for employer chat
         self.room_group_name = f"dispute_{self.dispute_id}_employer"
 
-        # Add to room group
         await self.channel_layer.group_add(
             self.room_group_name,
             self.channel_name
@@ -315,7 +295,6 @@ class DisputeAdminEmployerChat(AsyncJsonWebsocketConsumer):
 
         await self.accept()
 
-        # Notify others that user joined
         await self.channel_layer.group_send(
             self.room_group_name,
             {
@@ -327,7 +306,6 @@ class DisputeAdminEmployerChat(AsyncJsonWebsocketConsumer):
     async def disconnect(self, close_code):
         """Handle WebSocket disconnection"""
         if self.room_group_name:
-            # Notify others that user left
             await self.channel_layer.group_send(
                 self.room_group_name,
                 {
@@ -336,7 +314,6 @@ class DisputeAdminEmployerChat(AsyncJsonWebsocketConsumer):
                 }
             )
 
-            # Remove from room group
             await self.channel_layer.group_discard(
                 self.room_group_name,
                 self.channel_name
@@ -353,7 +330,6 @@ class DisputeAdminEmployerChat(AsyncJsonWebsocketConsumer):
             })
             return
 
-        # Check if dispute is resolved
         dispute = await get_dispute(self.dispute_id)
         if dispute and dispute.status == Dispute.Status.RESOLVED:
             await self.send_json({
@@ -362,7 +338,6 @@ class DisputeAdminEmployerChat(AsyncJsonWebsocketConsumer):
             })
             return
 
-        # Save message to database
         saved_msg = await save_dispute_message(
             self.dispute_id,
             self.user.id,
@@ -377,10 +352,288 @@ class DisputeAdminEmployerChat(AsyncJsonWebsocketConsumer):
             })
             return
 
-        # Update dispute status if needed
         await update_dispute_status(self.dispute_id)
 
-        # Broadcast message to group
+        await self.channel_layer.group_send(
+            self.room_group_name,
+            {
+                "type": "chat_message",
+                "message_id": saved_msg["id"],
+                "message": message_text,
+                "sender": self.user_details,
+                "timestamp": saved_msg["created_at"],
+            }
+        )
+
+    async def chat_message(self, event):
+        """Send chat message to WebSocket"""
+        await self.send_json({
+            "type": "message",
+            "id": event["message_id"],
+            "message": event["message"],
+            "sender": event["sender"],
+            "timestamp": event["timestamp"],
+        })
+
+    async def user_joined(self, event):
+        """Notify that a user joined the room"""
+        await self.send_json({
+            "type": "user_joined",
+            "user_details": event["user_details"],
+        })
+
+    async def user_left(self, event):
+        """Notify that a user left the room"""
+        await self.send_json({
+            "type": "user_left",
+            "user_details": event["user_details"],
+        })
+
+
+# ===============================================
+# EMPLOYEE/EMPLOYER TO ADMIN CONSUMERS
+# ===============================================
+
+class DisputeEmployeeAdminChat(AsyncJsonWebsocketConsumer):
+    """
+    WebSocket consumer for employee to admin communication.
+    Employee connects to communicate with admin about their dispute.
+    Room name: dispute_{dispute_id}_employee_to_admin
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.dispute_id = None
+        self.room_group_name = None
+        self.user = None
+        self.user_details = None
+
+    async def connect(self):
+        """Handle WebSocket connection"""
+        self.user = self.scope["user"]
+
+        if self.user.is_anonymous:
+            raise DenyConnection({"detail": "Authentication required"})
+
+        self.dispute_id = int(self.scope["url_route"]["kwargs"]["dispute_id"])
+
+        dispute = await get_dispute(self.dispute_id)
+        if not dispute:
+            raise DenyConnection({"detail": f"Dispute {self.dispute_id} not found"})
+
+        is_employee = hasattr(self.user, 'employee_profile') and \
+                     dispute.employee.user_id == self.user.id
+        
+        if not is_employee:
+            raise DenyConnection({"detail": "Only the dispute employee can access this channel"})
+
+        self.user_details = await get_user_details(self.user)
+        self.room_group_name = f"dispute_{self.dispute_id}_employee_to_admin"
+
+        await self.channel_layer.group_add(
+            self.room_group_name,
+            self.channel_name
+        )
+
+        await self.accept()
+
+        await self.channel_layer.group_send(
+            self.room_group_name,
+            {
+                "type": "user_joined",
+                "user_details": self.user_details,
+            }
+        )
+
+    async def disconnect(self, close_code):
+        """Handle WebSocket disconnection"""
+        if self.room_group_name:
+            await self.channel_layer.group_send(
+                self.room_group_name,
+                {
+                    "type": "user_left",
+                    "user_details": self.user_details,
+                }
+            )
+
+            await self.channel_layer.group_discard(
+                self.room_group_name,
+                self.channel_name
+            )
+
+    async def receive_json(self, content):
+        """Handle incoming WebSocket message from employee"""
+        message_text = content.get("message", "").strip()
+
+        if not message_text:
+            await self.send_json({
+                "type": "error",
+                "detail": "Message cannot be empty"
+            })
+            return
+
+        dispute = await get_dispute(self.dispute_id)
+        if dispute and dispute.status == Dispute.Status.RESOLVED:
+            await self.send_json({
+                "type": "error",
+                "detail": "Cannot send messages to a resolved dispute"
+            })
+            return
+
+        saved_msg = await save_dispute_message(
+            self.dispute_id,
+            self.user.id,
+            message_text,
+            DisputeMessage.RecipientType.EMPLOYEE,
+        )
+
+        if not saved_msg:
+            await self.send_json({
+                "type": "error",
+                "detail": "Failed to save message"
+            })
+            return
+
+        await update_dispute_status(self.dispute_id)
+
+        await self.channel_layer.group_send(
+            self.room_group_name,
+            {
+                "type": "chat_message",
+                "message_id": saved_msg["id"],
+                "message": message_text,
+                "sender": self.user_details,
+                "timestamp": saved_msg["created_at"],
+            }
+        )
+
+    async def chat_message(self, event):
+        """Send chat message to WebSocket"""
+        await self.send_json({
+            "type": "message",
+            "id": event["message_id"],
+            "message": event["message"],
+            "sender": event["sender"],
+            "timestamp": event["timestamp"],
+        })
+
+    async def user_joined(self, event):
+        """Notify that a user joined the room"""
+        await self.send_json({
+            "type": "user_joined",
+            "user_details": event["user_details"],
+        })
+
+    async def user_left(self, event):
+        """Notify that a user left the room"""
+        await self.send_json({
+            "type": "user_left",
+            "user_details": event["user_details"],
+        })
+
+
+class DisputeEmployerAdminChat(AsyncJsonWebsocketConsumer):
+    """
+    WebSocket consumer for employer to admin communication.
+    Employer connects to communicate with admin about a dispute.
+    Room name: dispute_{dispute_id}_employer_to_admin
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.dispute_id = None
+        self.room_group_name = None
+        self.user = None
+        self.user_details = None
+
+    async def connect(self):
+        """Handle WebSocket connection"""
+        self.user = self.scope["user"]
+
+        if self.user.is_anonymous:
+            raise DenyConnection({"detail": "Authentication required"})
+
+        self.dispute_id = int(self.scope["url_route"]["kwargs"]["dispute_id"])
+
+        dispute = await get_dispute(self.dispute_id)
+        if not dispute:
+            raise DenyConnection({"detail": f"Dispute {self.dispute_id} not found"})
+
+        is_employer = self.user.role == User.Role.EMPLOYER and \
+                     dispute.company.owner_user_id == self.user.id
+        
+        if not is_employer:
+            raise DenyConnection({"detail": "Only the dispute employer can access this channel"})
+
+        self.user_details = await get_user_details(self.user)
+        self.room_group_name = f"dispute_{self.dispute_id}_employer_to_admin"
+
+        await self.channel_layer.group_add(
+            self.room_group_name,
+            self.channel_name
+        )
+
+        await self.accept()
+
+        await self.channel_layer.group_send(
+            self.room_group_name,
+            {
+                "type": "user_joined",
+                "user_details": self.user_details,
+            }
+        )
+
+    async def disconnect(self, close_code):
+        """Handle WebSocket disconnection"""
+        if self.room_group_name:
+            await self.channel_layer.group_send(
+                self.room_group_name,
+                {
+                    "type": "user_left",
+                    "user_details": self.user_details,
+                }
+            )
+
+            await self.channel_layer.group_discard(
+                self.room_group_name,
+                self.channel_name
+            )
+
+    async def receive_json(self, content):
+        """Handle incoming WebSocket message from employer"""
+        message_text = content.get("message", "").strip()
+
+        if not message_text:
+            await self.send_json({
+                "type": "error",
+                "detail": "Message cannot be empty"
+            })
+            return
+
+        dispute = await get_dispute(self.dispute_id)
+        if dispute and dispute.status == Dispute.Status.RESOLVED:
+            await self.send_json({
+                "type": "error",
+                "detail": "Cannot send messages to a resolved dispute"
+            })
+            return
+
+        saved_msg = await save_dispute_message(
+            self.dispute_id,
+            self.user.id,
+            message_text,
+            DisputeMessage.RecipientType.EMPLOYER,
+        )
+
+        if not saved_msg:
+            await self.send_json({
+                "type": "error",
+                "detail": "Failed to save message"
+            })
+            return
+
+        await update_dispute_status(self.dispute_id)
+
         await self.channel_layer.group_send(
             self.room_group_name,
             {

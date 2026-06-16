@@ -105,8 +105,8 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
         total_resolved_disputes = Dispute.objects.filter(status=Dispute.Status.RESOLVED).count()
         total_rejected_disputes = Dispute.objects.filter(status=Dispute.Status.REJECTED).count()
         
-        # Urgent disputes (high priority)
-        total_urgent_disputes = Dispute.objects.filter(priority=Dispute.Priority.HIGH).count()
+        # Urgent disputes
+        total_urgent_disputes = Dispute.objects.filter(status=Dispute.Status.URGENT).count()
         
         # Disputes this month
         now = timezone.now()
@@ -159,19 +159,26 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
 
     @action(detail=True, methods=["PATCH"])
     def urgent(self, request, pk=None):
-        """Mark dispute as urgent (high priority)"""
+        """Mark dispute as urgent"""
         dispute = get_object_or_404(Dispute, pk=pk)
-        
-        if dispute.priority == Dispute.Priority.HIGH:
+
+        if dispute.status == Dispute.Status.RESOLVED:
+            raise DotsValidationError({
+                "detail": ["Cannot mark a resolved dispute as urgent."]
+            })
+
+        if dispute.status == Dispute.Status.URGENT:
             return helper.SuccessResponse({
                 "message": f"Dispute '{dispute.title}' is already marked as urgent."
             })
-        
-        dispute.priority = Dispute.Priority.HIGH
-        dispute.save(update_fields=['priority', 'updated_at'])
-        
+
+        dispute.status = Dispute.Status.URGENT
+        dispute.save(update_fields=['status', 'updated_at'])
+
+        detail_serializer = AdminDisputeDetailSerializer(dispute)
         return helper.SuccessResponse({
-            "message": f"Dispute '{dispute.title}' marked as urgent successfully."
+            "message": f"Dispute '{dispute.title}' marked as urgent successfully.",
+            "dispute": detail_serializer.data
         })
 
     @action(detail=False, methods=["GET"])
@@ -231,10 +238,10 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
         if title:
             queryset = queryset.filter(title__icontains=title)
         
-        # Urgent filter (high priority disputes)
+        # Urgent filter
         urgent = request.query_params.get("urgent")
         if urgent and urgent.lower() in ["true", "1", "yes"]:
-            queryset = queryset.filter(priority=Dispute.Priority.HIGH)
+            queryset = queryset.filter(status=Dispute.Status.URGENT)
         
         # Date range filters
         created_from = request.query_params.get("created_from")

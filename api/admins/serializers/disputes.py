@@ -60,7 +60,7 @@ class AdminDisputeListSerializer(serializers.ModelSerializer):
     
     def get_is_urgent(self, obj):
         """Check if dispute is urgent (high priority)"""
-        return obj.priority == Dispute.Priority.HIGH
+        return obj.status == Dispute.Status.URGENT
 
 
 class AdminDisputeDetailSerializer(serializers.ModelSerializer):
@@ -186,7 +186,7 @@ class AdminDisputeDetailSerializer(serializers.ModelSerializer):
         return obj.messages.count()
     
     def get_is_urgent(self, obj):
-        return obj.priority == Dispute.Priority.HIGH
+        return obj.status == Dispute.Status.URGENT
 
 
 class AdminDisputeUpdateSerializer(serializers.ModelSerializer):

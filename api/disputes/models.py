@@ -12,6 +12,7 @@ class Dispute(BaseModel):
     class Status(models.TextChoices):
         OPEN = "open", _("Open")
         INVESTIGATING = "investigating", _("Investigating")
+        URGENT = "urgent", _("Urgent")
         RESOLVED = "resolved", _("Resolved")
         REJECTED = "rejected", _("Rejected")
 
