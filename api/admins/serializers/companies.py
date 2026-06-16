@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework import serializers
 
 from api.companies.models import Company
@@ -60,13 +61,14 @@ class AdminCompanyDetailSerializer(serializers.ModelSerializer):
     total_reviews = serializers.SerializerMethodField()
     owner_details = serializers.SerializerMethodField()
     bank_details = serializers.SerializerMethodField()
-    
+    active_days = serializers.SerializerMethodField()
+
     class Meta:
         model = Company
         fields = [
             "id",
             "company_name",
-            "business_email", 
+            "business_email",
             "registration_number",
             "phone_number",
             "address",
@@ -75,8 +77,9 @@ class AdminCompanyDetailSerializer(serializers.ModelSerializer):
             "country",
             "is_active",
             "status_display",
+            "active_days",
             "total_employees",
-            "active_employees", 
+            "active_employees",
             "total_disputes",
             "total_reviews",
             "owner_details",
@@ -87,7 +90,10 @@ class AdminCompanyDetailSerializer(serializers.ModelSerializer):
     
     def get_status_display(self, obj):
         return "Active" if obj.is_active else "Inactive"
-    
+
+    def get_active_days(self, obj):
+        return (timezone.now().date() - obj.created_at.date()).days
+
     def get_total_employees(self, obj):
         return EmploymentRecord.objects.filter(company=obj).count()
     
