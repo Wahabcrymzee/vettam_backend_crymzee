@@ -114,6 +114,28 @@ def verify_access(user, dispute):
     return False
 
 
+@database_sync_to_async
+def verify_is_dispute_employee(user, dispute):
+    """Check if user is the specific employee on this dispute. Returns (ok, reason)."""
+    try:
+        if not hasattr(user, 'employee_profile'):
+            return False, "no_employee_profile"
+        if dispute.employee.user_id != user.id:
+            return False, f"dispute_employee_mismatch:dispute_employee_user_id={dispute.employee.user_id},token_user_id={user.id}"
+        return True, None
+    except Exception as e:
+        return False, str(e)
+
+
+@database_sync_to_async
+def verify_is_dispute_employer(user, dispute):
+    """Check if user is the company owner for this dispute."""
+    try:
+        return user.role == User.Role.EMPLOYER and dispute.company.owner_user_id == user.id
+    except Exception:
+        return False
+
+
 # ===============================================
 # ADMIN TO EMPLOYEE/EMPLOYER CONSUMERS
 # ===============================================
@@ -421,11 +443,14 @@ class DisputeEmployeeAdminChat(AsyncJsonWebsocketConsumer):
         if not dispute:
             raise DenyConnection({"detail": f"Dispute {self.dispute_id} not found"})
 
-        is_employee = hasattr(self.user, 'employee_profile') and \
-                     dispute.employee.user_id == self.user.id
-        
+        is_employee, reason = await verify_is_dispute_employee(self.user, dispute)
         if not is_employee:
-            raise DenyConnection({"detail": "Only the dispute employee can access this channel"})
+            import logging
+            logging.getLogger(__name__).warning(
+                "DisputeEmployeeAdminChat access denied: user_id=%s dispute_id=%s reason=%s",
+                self.user.id, self.dispute_id, reason,
+            )
+            raise DenyConnection({"detail": f"Access denied: {reason}"})
 
         self.user_details = await get_user_details(self.user)
         self.room_group_name = f"dispute_{self.dispute_id}_employee_to_admin"
@@ -559,9 +584,7 @@ class DisputeEmployerAdminChat(AsyncJsonWebsocketConsumer):
         if not dispute:
             raise DenyConnection({"detail": f"Dispute {self.dispute_id} not found"})
 
-        is_employer = self.user.role == User.Role.EMPLOYER and \
-                     dispute.company.owner_user_id == self.user.id
-        
+        is_employer = await verify_is_dispute_employer(self.user, dispute)
         if not is_employer:
             raise DenyConnection({"detail": "Only the dispute employer can access this channel"})
 
