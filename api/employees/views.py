@@ -1,21 +1,27 @@
+from datetime import timedelta
+
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 
 from api.core import helper
 from api.core.mixin import GenericDotsViewSet, RetrieveDotsModelMixin, UpdateDotsModelMixin
+from api.core.otp_helper import OTPtypes, get_random_otp
 from api.core.permission import IsEmployee
+from api.core.sendmail import send_confirmation_code
+from api.disputes.models import Dispute, DisputeMessage
 from api.employees.serializers import (
     BankDetailSerializer,
     ChangeEmailConfirmSerializer,
     ChangeEmailRequestSerializer,
     EmployeeDashboardSerializer,
+    EmployeeDisputeDetailSerializer,
+    EmployeeDisputeListSerializer,
+    EmployeeDisputeMessageSerializer,
     UpdateBankDetailSerializer,
     UpdatePhoneSerializer,
 )
-from datetime import timedelta
-from django.utils import timezone
-from api.core.otp_helper import OTPtypes, get_random_otp
-from api.core.sendmail import send_confirmation_code
 from api.jwtauth.models import OTP
 
 
@@ -102,4 +108,65 @@ class BankDetailViewSet(RetrieveDotsModelMixin, UpdateDotsModelMixin, GenericDot
         if instance is None:
             return helper.SuccessResponse(None)
         return super().retrieve(request, *args, **kwargs)
+
+
+class EmployeeDisputeViewSet(GenericDotsViewSet):
+    """Employee-facing dispute endpoints — scoped to the authenticated employee."""
+    permission_classes = [IsEmployee]
+
+    def _get_employee_dispute(self, pk):
+        employee = self.request.user.employee_profile
+        return get_object_or_404(
+            Dispute.objects.select_related("company", "review", "employment_record"),
+            pk=pk,
+            employee=employee,
+        )
+
+    def list(self, request, *args, **kwargs):
+        employee = request.user.employee_profile
+        queryset = (
+            Dispute.objects.filter(employee=employee)
+            .select_related("company")
+            .order_by("-created_at")
+        )
+
+        status = request.query_params.get("status")
+        if status:
+            queryset = queryset.filter(status=status)
+
+        dispute_type = request.query_params.get("dispute_type")
+        if dispute_type:
+            queryset = queryset.filter(dispute_type=dispute_type)
+
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = EmployeeDisputeListSerializer(page, many=True, context={"request": request})
+            return helper.SuccessResponse(self.paginator.get_paginated_response(serializer.data, json=True))
+
+        serializer = EmployeeDisputeListSerializer(queryset, many=True, context={"request": request})
+        return helper.SuccessResponse({"data": serializer.data})
+
+    def retrieve(self, request, pk=None, *args, **kwargs):
+        dispute = self._get_employee_dispute(pk)
+        serializer = EmployeeDisputeDetailSerializer(dispute, context={"request": request})
+        return helper.SuccessResponse({"data": serializer.data})
+
+    @action(detail=True, methods=["GET"], url_path="messages")
+    def messages(self, request, pk=None):
+        dispute = self._get_employee_dispute(pk)
+        queryset = (
+            DisputeMessage.objects.filter(
+                dispute=dispute,
+                recipient_type=DisputeMessage.RecipientType.EMPLOYEE,
+            )
+            .select_related("sender")
+            .order_by("created_at")
+        )
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = EmployeeDisputeMessageSerializer(page, many=True, context={"request": request})
+            return helper.SuccessResponse(self.paginator.get_paginated_response(serializer.data, json=True))
+
+        serializer = EmployeeDisputeMessageSerializer(queryset, many=True, context={"request": request})
+        return helper.SuccessResponse({"data": serializer.data})
 

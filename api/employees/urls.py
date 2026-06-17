@@ -10,4 +10,8 @@ urlpatterns = [
     path("contact/phone/", views.EmployeeContactViewSet.as_view({"patch": "update_phone"}), name="employee-phone-update"),
     # Bank details
     path("bank-details/", views.BankDetailViewSet.as_view({"get": "retrieve", "patch": "partial_update"}), name="employee-bank-details"),
+    # Disputes
+    path("disputes/", views.EmployeeDisputeViewSet.as_view({"get": "list"}), name="employee-disputes"),
+    path("disputes/<int:pk>/", views.EmployeeDisputeViewSet.as_view({"get": "retrieve"}), name="employee-dispute-detail"),
+    path("disputes/<int:pk>/messages/", views.EmployeeDisputeViewSet.as_view({"get": "messages"}), name="employee-dispute-messages"),
 ]

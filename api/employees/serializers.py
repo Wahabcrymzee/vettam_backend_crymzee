@@ -7,10 +7,10 @@ from rest_framework import serializers
 
 from api.core.otp_helper import OTPtypes
 from api.core.utils import DotsValidationError
-from api.employees.models import EmployeeProfile
+from api.employees.models import EmployeeProfile, EmployeeBankDetail
 from api.employment.models import EmploymentRecord
 from api.jwtauth.models import OTP
-from api.employees.models import EmployeeBankDetail
+from api.disputes.models import Dispute, DisputeMessage
 
 User = get_user_model()
 
@@ -156,3 +156,155 @@ class UpdateBankDetailSerializer(serializers.Serializer):
             setattr(bank_detail, field, value)
         bank_detail.save()
         return bank_detail
+
+
+# ------------------------------------------------------------------ #
+# Employee Dispute Serializers                                         #
+# ------------------------------------------------------------------ #
+
+class EmployeeDisputeListSerializer(serializers.ModelSerializer):
+    """Dispute list as seen by the employee who raised it."""
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    dispute_type_display = serializers.CharField(source="get_dispute_type_display", read_only=True)
+    company_name = serializers.CharField(source="company.company_name", read_only=True)
+    messages_count = serializers.SerializerMethodField()
+    is_urgent = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Dispute
+        fields = [
+            "id",
+            "title",
+            "dispute_type",
+            "dispute_type_display",
+            "status",
+            "status_display",
+            "reason",
+            "company_name",
+            "messages_count",
+            "is_urgent",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_messages_count(self, obj):
+        return obj.messages.filter(
+            recipient_type=DisputeMessage.RecipientType.EMPLOYEE
+        ).count()
+
+    def get_is_urgent(self, obj):
+        return obj.status == Dispute.Status.URGENT
+
+
+class EmployeeDisputeDetailSerializer(serializers.ModelSerializer):
+    """Full dispute detail as seen by the employee."""
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    dispute_type_display = serializers.CharField(source="get_dispute_type_display", read_only=True)
+    priority_display = serializers.CharField(source="get_priority_display", read_only=True)
+    company_details = serializers.SerializerMethodField()
+    review_details = serializers.SerializerMethodField()
+    employment_record_details = serializers.SerializerMethodField()
+    messages_count = serializers.SerializerMethodField()
+    is_urgent = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Dispute
+        fields = [
+            "id",
+            "title",
+            "dispute_type",
+            "dispute_type_display",
+            "status",
+            "status_display",
+            "priority",
+            "priority_display",
+            "reason",
+            "final_decision",
+            "company_details",
+            "review_details",
+            "employment_record_details",
+            "messages_count",
+            "is_urgent",
+            "resolved_at",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_company_details(self, obj):
+        company = obj.company
+        return {
+            "id": company.id,
+            "company_name": company.company_name,
+            "business_email": company.business_email,
+        }
+
+    def get_review_details(self, obj):
+        if not obj.review:
+            return None
+        review = obj.review
+        return {
+            "id": review.id,
+            "rating": review.rating,
+            "feedback": review.feedback_text,
+            "category": review.category,
+            "submitted_at": review.created_at,
+        }
+
+    def get_employment_record_details(self, obj):
+        if not obj.employment_record:
+            return None
+        record = obj.employment_record
+        return {
+            "id": record.id,
+            "department": record.department,
+            "designation": record.designation,
+            "employment_type": record.get_employment_type_display(),
+            "start_date": record.start_date,
+            "end_date": record.end_date,
+        }
+
+    def get_messages_count(self, obj):
+        return obj.messages.filter(
+            recipient_type=DisputeMessage.RecipientType.EMPLOYEE
+        ).count()
+
+    def get_is_urgent(self, obj):
+        return obj.status == Dispute.Status.URGENT
+
+
+class EmployeeDisputeMessageSerializer(serializers.ModelSerializer):
+    """A single message in the employee ↔ admin conversation."""
+    sender_name = serializers.SerializerMethodField()
+    sender_role = serializers.SerializerMethodField()
+    attachment_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DisputeMessage
+        fields = [
+            "id",
+            "message",
+            "attachment",
+            "attachment_url",
+            "sender_name",
+            "sender_role",
+            "created_at",
+        ]
+
+    def get_sender_name(self, obj):
+        user = obj.sender
+        if hasattr(user, "admin_profile"):
+            return user.admin_profile.full_name
+        if hasattr(user, "employee_profile"):
+            return user.employee_profile.full_name
+        return user.email
+
+    def get_sender_role(self, obj):
+        return obj.sender.role
+
+    def get_attachment_url(self, obj):
+        if obj.attachment:
+            request = self.context.get("request")
+            if request:
+                return request.build_absolute_uri(obj.attachment.url)
+            return obj.attachment.url
+        return None
