@@ -17,6 +17,8 @@ from api.admins.serializers.companies import (
 )
 from api.companies.models import Company
 from api.employment.models import EmploymentRecord
+from api.admins.models import AdminActivityLog
+from api.admins.activity import log_activity
 
 
 class AdminCompanyViewSet(ListModelMixin, GenericDotsViewSet):
@@ -75,7 +77,15 @@ class AdminCompanyViewSet(ListModelMixin, GenericDotsViewSet):
         )
         serializer.is_valid(raise_exception=True)
         updated_company = serializer.save()
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.COMPANY_UPDATED,
+            f"Updated company '{updated_company.company_name}' (ID: {updated_company.id})",
+            request=request,
+            metadata={"company_id": updated_company.id, "changes": request.data},
+        )
+
         # Return updated company details
         detail_serializer = AdminCompanyDetailSerializer(updated_company)
         return helper.SuccessResponse({
@@ -104,8 +114,17 @@ class AdminCompanyViewSet(ListModelMixin, GenericDotsViewSet):
             })
         
         company_name = company.company_name
+        company_id = company.id
         company.delete()
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.COMPANY_DELETED,
+            f"Deleted company '{company_name}' (ID: {company_id})",
+            request=request,
+            metadata={"company_id": company_id, "company_name": company_name},
+        )
+
         return helper.SuccessResponse({
             "message": f"Company '{company_name}' deleted successfully."
         })
@@ -156,7 +175,15 @@ class AdminCompanyViewSet(ListModelMixin, GenericDotsViewSet):
         
         company.is_active = True
         company.save(update_fields=["is_active"])
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.COMPANY_ACTIVATED,
+            f"Activated company '{company.company_name}' (ID: {company.id})",
+            request=request,
+            metadata={"company_id": company.id},
+        )
+
         return helper.SuccessResponse({
             "message": f"Company '{company.company_name}' activated successfully."
         })
@@ -178,7 +205,15 @@ class AdminCompanyViewSet(ListModelMixin, GenericDotsViewSet):
         
         company.is_active = False
         company.save(update_fields=["is_active"])
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.COMPANY_DEACTIVATED,
+            f"Deactivated company '{company.company_name}' (ID: {company.id})",
+            request=request,
+            metadata={"company_id": company.id},
+        )
+
         return helper.SuccessResponse({
             "message": f"Company '{company.company_name}' deactivated successfully."
         })

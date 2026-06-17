@@ -19,6 +19,8 @@ from api.employees.models import EmployeeProfile
 from api.employment.models import EmploymentRecord
 from api.reviews.models import PerformanceReview
 from api.companies.models import Company
+from api.admins.models import AdminActivityLog
+from api.admins.activity import log_activity
 
 
 class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
@@ -71,7 +73,15 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
         )
         serializer.is_valid(raise_exception=True)
         updated_employee = serializer.save()
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.EMPLOYEE_UPDATED,
+            f"Updated employee '{updated_employee.full_name}' (ID: {updated_employee.id})",
+            request=request,
+            metadata={"employee_id": updated_employee.id, "changes": request.data},
+        )
+
         # Return updated employee details
         detail_serializer = AdminEmployeeDetailSerializer(updated_employee)
         return helper.SuccessResponse({
@@ -122,7 +132,15 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
         
         employee.user.is_active = False
         employee.user.save(update_fields=["is_active"])
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.EMPLOYEE_DEACTIVATED,
+            f"Deactivated employee '{employee.full_name}' (ID: {employee.id})",
+            request=request,
+            metadata={"employee_id": employee.id},
+        )
+
         return helper.SuccessResponse({
             "message": f"Employee '{employee.full_name}' deactivated successfully."
         })
@@ -139,7 +157,15 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
         
         employee.user.is_active = True
         employee.user.save(update_fields=["is_active"])
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.EMPLOYEE_ACTIVATED,
+            f"Activated employee '{employee.full_name}' (ID: {employee.id})",
+            request=request,
+            metadata={"employee_id": employee.id},
+        )
+
         return helper.SuccessResponse({
             "message": f"Employee '{employee.full_name}' activated successfully."
         })

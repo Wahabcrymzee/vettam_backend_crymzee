@@ -16,6 +16,8 @@ from api.admins.serializers.invitations import (
     AdminStaffListSerializer,
 )
 from api.admins.services import send_admin_invitation_email
+from api.admins.models import AdminActivityLog
+from api.admins.activity import log_activity
 
 
 class AdminInvitationViewSet(ListModelMixin, GenericDotsViewSet):
@@ -80,8 +82,15 @@ class AdminInvitationViewSet(ListModelMixin, GenericDotsViewSet):
         # Send invitation email
         email_sent = send_admin_invitation_email(invitation)
         if not email_sent:
-            # Log warning but don't fail the invitation creation
             pass
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.STAFF_INVITED,
+            f"Sent invitation to '{invitation.email}' for role '{invitation.admin_role}'",
+            request=request,
+            metadata={"invitation_id": invitation.id, "email": invitation.email, "role": invitation.admin_role},
+        )
 
         return helper.SuccessResponse(
             {
@@ -106,7 +115,15 @@ class AdminInvitationViewSet(ListModelMixin, GenericDotsViewSet):
         
         invitation.status = AdminInvitation.Status.CANCELLED
         invitation.save(update_fields=["status"])
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.INVITATION_CANCELLED,
+            f"Cancelled invitation for '{invitation.email}'",
+            request=request,
+            metadata={"invitation_id": invitation.id, "email": invitation.email},
+        )
+
         return helper.SuccessResponse(
             {"message": "Invitation cancelled successfully."}
         )
@@ -252,11 +269,19 @@ class AdminStaffViewSet(ListModelMixin, GenericDotsViewSet):
         
         admin_profile.is_active = False
         admin_profile.save(update_fields=["is_active"])
-        
+
         # Also deactivate the user account
         admin_profile.user.is_active = False
         admin_profile.user.save(update_fields=["is_active"])
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.STAFF_DEACTIVATED,
+            f"Deactivated admin '{admin_profile.full_name}' (Role: {admin_profile.admin_role})",
+            request=request,
+            metadata={"admin_profile_id": admin_profile.id},
+        )
+
         return helper.SuccessResponse(
             {"message": f"Admin {admin_profile.full_name} has been deactivated."}
         )
@@ -277,7 +302,15 @@ class AdminStaffViewSet(ListModelMixin, GenericDotsViewSet):
         # Also reactivate the user account
         admin_profile.user.is_active = True
         admin_profile.user.save(update_fields=["is_active"])
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.STAFF_REACTIVATED,
+            f"Reactivated admin '{admin_profile.full_name}' (Role: {admin_profile.admin_role})",
+            request=request,
+            metadata={"admin_profile_id": admin_profile.id},
+        )
+
         return helper.SuccessResponse(
             {"message": f"Admin {admin_profile.full_name} has been reactivated."}
         )

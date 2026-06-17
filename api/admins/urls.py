@@ -1,6 +1,6 @@
 from django.urls import path
 
-from api.admins.views import auth, invitations, dashboard, companies, employees, disputes
+from api.admins.views import auth, invitations, dashboard, companies, employees, disputes, activity_logs, analytics
 
 urlpatterns = [
     # Authentication & Profile
@@ -153,6 +153,40 @@ urlpatterns = [
         name="admin-dispute-urgent"
     ),
     
+    # Analytics (Admin + Super Admin only)
+    path(
+        "analytics/overview/",
+        analytics.AdminAnalyticsViewSet.as_view({"get": "overview"}),
+        name="admin-analytics-overview"
+    ),
+    path(
+        "analytics/companies/",
+        analytics.AdminAnalyticsViewSet.as_view({"get": "companies"}),
+        name="admin-analytics-companies"
+    ),
+    path(
+        "analytics/staff/",
+        analytics.AdminAnalyticsViewSet.as_view({"get": "staff"}),
+        name="admin-analytics-staff"
+    ),
+    path(
+        "analytics/disputes/",
+        analytics.AdminAnalyticsViewSet.as_view({"get": "disputes"}),
+        name="admin-analytics-disputes"
+    ),
+    path(
+        "analytics/revenue/",
+        analytics.AdminAnalyticsViewSet.as_view({"get": "revenue"}),
+        name="admin-analytics-revenue"
+    ),
+
+    # Activity Logs (Admin + Super Admin only)
+    path(
+        "activity-logs/",
+        activity_logs.AdminActivityLogViewSet.as_view({"get": "list"}),
+        name="admin-activity-logs"
+    ),
+
     # Dispute Messages
     path(
         "disputes/<int:dispute_pk>/messages/",

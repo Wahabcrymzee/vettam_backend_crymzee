@@ -18,6 +18,8 @@ from api.admins.serializers.disputes import (
     AdminDisputeStatsSerializer,
 )
 from api.disputes.models import Dispute, DisputeMessage
+from api.admins.models import AdminActivityLog
+from api.admins.activity import log_activity
 
 
 class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet):
@@ -87,7 +89,15 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
         )
         serializer.is_valid(raise_exception=True)
         updated_dispute = serializer.save()
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.DISPUTE_UPDATED,
+            f"Updated dispute '{updated_dispute.title}' (ID: {updated_dispute.id})",
+            request=request,
+            metadata={"dispute_id": updated_dispute.id, "changes": request.data},
+        )
+
         # Return updated dispute details
         detail_serializer = AdminDisputeDetailSerializer(updated_dispute)
         return helper.SuccessResponse({
@@ -149,7 +159,15 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
         
         # Resolve the dispute
         resolved_dispute = serializer.save(dispute=dispute, resolved_by=request.user)
-        
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.DISPUTE_RESOLVED,
+            f"Resolved dispute '{resolved_dispute.title}' (ID: {resolved_dispute.id})",
+            request=request,
+            metadata={"dispute_id": resolved_dispute.id},
+        )
+
         # Return resolved dispute details
         detail_serializer = AdminDisputeDetailSerializer(resolved_dispute)
         return helper.SuccessResponse({
@@ -174,6 +192,14 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
 
         dispute.status = Dispute.Status.URGENT
         dispute.save(update_fields=['status', 'updated_at'])
+
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.DISPUTE_MARKED_URGENT,
+            f"Marked dispute '{dispute.title}' (ID: {dispute.id}) as urgent",
+            request=request,
+            metadata={"dispute_id": dispute.id},
+        )
 
         detail_serializer = AdminDisputeDetailSerializer(dispute)
         return helper.SuccessResponse({
@@ -348,6 +374,14 @@ class AdminDisputeMessageViewSet(GenericDotsViewSet):
             dispute.status = Dispute.Status.INVESTIGATING
             dispute.save(update_fields=['status', 'updated_at'])
         
+        log_activity(
+            request.user,
+            AdminActivityLog.Action.DISPUTE_MESSAGE_SENT,
+            f"Sent message on dispute '{dispute.title}' (ID: {dispute.id})",
+            request=request,
+            metadata={"dispute_id": dispute.id, "recipient_type": message.recipient_type},
+        )
+
         # Return created message
         response_serializer = AdminDisputeMessageSerializer(
             message, context={'request': request}

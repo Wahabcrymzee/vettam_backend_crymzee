@@ -91,6 +91,49 @@ class AdminProfile(BaseModel):
             ]
 
 
+class AdminActivityLog(BaseModel):
+    class Action(models.TextChoices):
+        # Disputes
+        DISPUTE_UPDATED = "dispute_updated", _("Dispute Updated")
+        DISPUTE_RESOLVED = "dispute_resolved", _("Dispute Resolved")
+        DISPUTE_MARKED_URGENT = "dispute_marked_urgent", _("Dispute Marked Urgent")
+        DISPUTE_MESSAGE_SENT = "dispute_message_sent", _("Dispute Message Sent")
+        # Companies
+        COMPANY_UPDATED = "company_updated", _("Company Updated")
+        COMPANY_ACTIVATED = "company_activated", _("Company Activated")
+        COMPANY_DEACTIVATED = "company_deactivated", _("Company Deactivated")
+        COMPANY_DELETED = "company_deleted", _("Company Deleted")
+        # Employees
+        EMPLOYEE_UPDATED = "employee_updated", _("Employee Updated")
+        EMPLOYEE_ACTIVATED = "employee_activated", _("Employee Activated")
+        EMPLOYEE_DEACTIVATED = "employee_deactivated", _("Employee Deactivated")
+        # Staff / Invitations
+        STAFF_INVITED = "staff_invited", _("Staff Invited")
+        STAFF_DEACTIVATED = "staff_deactivated", _("Staff Deactivated")
+        STAFF_REACTIVATED = "staff_reactivated", _("Staff Reactivated")
+        INVITATION_CANCELLED = "invitation_cancelled", _("Invitation Cancelled")
+
+    admin = models.ForeignKey(
+        "users.User",
+        on_delete=models.CASCADE,
+        related_name="activity_logs",
+    )
+    action = models.CharField(
+        max_length=CharFieldSizes.MEDIUM,
+        choices=Action.choices,
+    )
+    description = models.TextField()
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = "admin_activity_logs"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.admin} | {self.action} | {self.created_at}"
+
+
 class AdminInvitation(BaseModel):
     class Status(models.TextChoices):
         PENDING = "pending", _("Pending")
