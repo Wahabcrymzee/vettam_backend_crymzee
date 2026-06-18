@@ -1,3 +1,5 @@
+import re
+
 from rest_framework import serializers
 
 from api.admins.models import AdminActivityLog
@@ -6,6 +8,7 @@ from api.admins.models import AdminActivityLog
 class AdminActivityLogSerializer(serializers.ModelSerializer):
     admin_name = serializers.SerializerMethodField()
     admin_role = serializers.SerializerMethodField()
+    description = serializers.SerializerMethodField()
     action_display = serializers.CharField(source="get_action_display", read_only=True)
 
     class Meta:
@@ -31,3 +34,7 @@ class AdminActivityLogSerializer(serializers.ModelSerializer):
         if hasattr(obj.admin, "admin_profile"):
             return obj.admin.admin_profile.admin_role
         return None
+
+    def get_description(self, obj):
+        # Hide object IDs from admin activity descriptions in API responses.
+        return re.sub(r"\s*\(ID:\s*\d+\)", "", obj.description or "").strip()

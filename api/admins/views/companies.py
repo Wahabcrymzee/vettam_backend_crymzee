@@ -81,7 +81,7 @@ class AdminCompanyViewSet(ListModelMixin, GenericDotsViewSet):
         log_activity(
             request.user,
             AdminActivityLog.Action.COMPANY_UPDATED,
-            f"Updated company '{updated_company.company_name}' (ID: {updated_company.id})",
+            f"Updated company '{updated_company.company_name}'",
             request=request,
             metadata={"company_id": updated_company.id, "changes": request.data},
         )
