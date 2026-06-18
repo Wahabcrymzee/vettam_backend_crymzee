@@ -28,9 +28,10 @@ from api.employers.serializers import (
     ReturnOnboardedEmployeeSerializer,
 )
 from api.employees.models import EmployeeProfile
+from api.employees.serializers import EmployeeDisputeMessageSerializer
 from api.employers.models import EmployerActivity
 from api.employment.models import EmploymentRecord
-from api.disputes.models import Dispute
+from api.disputes.models import Dispute, DisputeMessage
 from api.reviews.models import PerformanceReview
 from api.reviews.serializers import PerformanceReviewSerializer
 
@@ -410,6 +411,34 @@ class EmployerDisputeListViewSet(ListModelMixin, GenericDotsViewSet):
             .select_related("employee", "review")
             .order_by("-created_at")
         )
+
+    def _get_company_dispute(self, pk):
+        company = self.request.user.companies.first()
+        return get_object_or_404(
+            Dispute.objects.select_related("company", "review", "employment_record"),
+            pk=pk,
+            company=company,
+        )
+
+    @action(detail=True, methods=["GET"], url_path="messages")
+    def messages(self, request, pk=None):
+        """Get all messages between employer and admin for a specific dispute."""
+        dispute = self._get_company_dispute(pk)
+        queryset = (
+            DisputeMessage.objects.filter(
+                dispute=dispute,
+                recipient_type=DisputeMessage.RecipientType.EMPLOYER,
+            )
+            .select_related("sender")
+            .order_by("created_at")
+        )
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = EmployeeDisputeMessageSerializer(page, many=True, context={"request": request})
+            return helper.SuccessResponse(self.paginator.get_paginated_response(serializer.data, json=True))
+
+        serializer = EmployeeDisputeMessageSerializer(queryset, many=True, context={"request": request})
+        return helper.SuccessResponse({"data": serializer.data})
 
 
 class EmployerBankDetailViewSet(GenericDotsViewSet):

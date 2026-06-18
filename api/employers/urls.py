@@ -11,6 +11,7 @@ urlpatterns = [
     path("employees/review-status/", views.EmployeeReviewStatusViewSet.as_view({"get": "list"}), name="employer-employee-review-status"),
     path("employees/review/", views.EmployerCreateReviewViewSet.as_view({"post": "create"}), name="employer-create-review"),
     path("employees/disputes/", views.EmployerDisputeListViewSet.as_view({"get": "list"}), name="employer-disputes"),
+    path("disputes/<int:pk>/messages/", views.EmployerDisputeListViewSet.as_view({"get": "messages"}), name="employer-dispute-messages"),
     path("employees/<int:pk>/offboard/", views.EmployerEmployeeViewSet.as_view({"patch": "offboard"}), name="employer-offboard-employee"),
     path("employees/<int:pk>/detail/", views.EmployerEmployeeViewSet.as_view({"get": "retrieve_detail"}), name="employer-employee-detail"),
     path("bank-details/", views.EmployerBankDetailViewSet.as_view({"get": "retrieve"}), name="employer-bank-details"),
