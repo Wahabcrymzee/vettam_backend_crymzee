@@ -23,6 +23,7 @@ from api.employees.serializers import (
     UpdatePhoneSerializer,
 )
 from api.jwtauth.models import OTP
+from api.notifications.models import Notification
 
 
 
@@ -32,6 +33,48 @@ class EmployeeDashboardViewSet(GenericDotsViewSet, RetrieveDotsModelMixin):
 
     def get_object(self):
         return self.request.user.employee_profile
+    
+    @action(detail=False, methods=['patch'], permission_classes=[IsAuthenticated, IsEmployee])
+    def update_history(self, request):
+        """Update employee work history and notify employer"""
+        employee = self.request.user.employee_profile
+        
+        # Get the fields being updated
+        updated_fields = list(request.data.keys())
+        
+        # Update employee profile
+        serializer = EmployeeDashboardSerializer(
+            employee,
+            data=request.data,
+            partial=True,
+            context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        
+        # Create EMPLOYEE_HISTORY_UPDATED notification for employer
+        try:
+            employer_user = employee.company.owner_user
+            
+            Notification.objects.create(
+                user=employer_user,
+                title="Employee History Updated",
+                body=f"{employee.full_name}'s work history has been updated.",
+                notification_type=Notification.NotificationType.EMPLOYEE_HISTORY_UPDATED,
+                is_priority=False,
+                ref_id=employee.id,
+                data={
+                    'employee_id': employee.id,
+                    'employee_name': employee.full_name,
+                    'updated_fields': updated_fields,
+                    'updated_by': f"{request.user.first_name} {request.user.last_name}",
+                    'updated_date': timezone.now().isoformat()
+                }
+            )
+        except Exception:
+            pass  # Silently fail if company or owner not found
+        
+        return helper.SuccessResponse(serializer.data)
 
 
 class EmployeeContactViewSet(GenericDotsViewSet):

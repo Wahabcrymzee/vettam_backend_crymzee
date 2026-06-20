@@ -12,6 +12,7 @@ class ReturnUserSerializer(serializers.ModelSerializer):
     profile_picture = serializers.SerializerMethodField()
     has_bank_details = serializers.SerializerMethodField()
     has_feedbacked = serializers.SerializerMethodField()
+    subscription = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -28,6 +29,7 @@ class ReturnUserSerializer(serializers.ModelSerializer):
             "profile_picture",
             "has_bank_details",
             "has_feedbacked",
+            "subscription",
         ]
 
     def get_nin_number(self, obj):
@@ -55,6 +57,27 @@ class ReturnUserSerializer(serializers.ModelSerializer):
 
     def get_has_feedbacked(self, obj):
         return Feedback.objects.filter(user=obj).exists()
+    
+    def get_subscription(self, obj):
+        """Get current subscription if user is an employer"""
+        if obj.role == User.Role.EMPLOYER:
+            try:
+                company = obj.companies.first()
+                if company and hasattr(company, 'subscription'):
+                    subscription = company.subscription
+                    return {
+                        'id': subscription.id,
+                        'plan_name': subscription.plan.name,
+                        'plan_type': subscription.plan.plan_type,
+                        'billing_interval': subscription.plan.billing_interval,
+                        'max_employees': subscription.plan.max_employees,
+                        'status': subscription.status,
+                        'start_date': subscription.start_date,
+                        'next_payment_date': subscription.next_payment_date,
+                    }
+            except Exception:
+                pass
+        return None
 
 
 class UpdateProfilePictureSerializer(serializers.Serializer):

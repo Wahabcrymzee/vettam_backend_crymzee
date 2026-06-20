@@ -14,6 +14,8 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    ports:
+      - "6379:6379"
 
   # ── Django App ───────────────────────────────────────────────────────────────
   web:
@@ -29,12 +31,49 @@ services:
     env_file:
       - .env
     environment:
-      # Override DB_HOST so Django talks to the "db" service, not localhost
       DB_HOST: db
+      REDIS_HOST: redis
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
     depends_on:
       - db
+      - redis
     volumes:
-      - .:/app           
+      - .:/app
+
+  # ── Celery Worker ────────────────────────────────────────────────────────────
+  celery_worker:
+    build: .
+    command: celery -A vettamhr worker -l info
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      REDIS_HOST: redis
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - .:/app
+
+  # ── Celery Beat (Scheduler) ──────────────────────────────────────────────────
+  celery_beat:
+    build: .
+    command: celery -A vettamhr beat -l info
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      REDIS_HOST: redis
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - .:/app
 
 volumes:
   postgres_data:

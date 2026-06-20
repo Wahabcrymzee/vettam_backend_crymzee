@@ -20,6 +20,7 @@ from rest_framework import status, permissions, filters, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.mixins import ListModelMixin, RetrieveModelMixin, CreateModelMixin, UpdateModelMixin, DestroyModelMixin
+from rest_framework.permissions import AllowAny
 
 from api.core.mixin import GenericDotsViewSet
 from api.core.permission import IsEmployer, IsAdmin
@@ -75,6 +76,9 @@ class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMix
         """Set permissions based on action"""
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
             self.permission_classes = [permissions.IsAdminUser]
+        elif self.action in ['list', 'retrieve']:
+            # Allow anyone (including unauthenticated) to view plans
+            self.permission_classes = [AllowAny]
         else:
             self.permission_classes = [permissions.IsAuthenticated]
         return super().get_permissions()

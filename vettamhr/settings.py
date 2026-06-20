@@ -225,22 +225,6 @@ BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
 # Frontend URL (used for generating invitation links in emails)
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
 
-# ── Celery ────────────────────────────────────────────────────────────────────
-CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://127.0.0.1:6379/1")
-CELERY_RESULT_BACKEND = os.getenv("CELERY_BROKER_URL", "redis://127.0.0.1:6379/1")
-CELERY_ACCEPT_CONTENT = ["json"]
-CELERY_TASK_SERIALIZER = "json"
-CELERY_RESULT_SERIALIZER = "json"
-CELERY_TIMEZONE = TIME_ZONE
-
-from celery.schedules import crontab
-CELERY_BEAT_SCHEDULE = {
-    "send-review-due-reminders-daily": {
-        "task": "api.notifications.tasks.send_review_due_reminders",
-        "schedule": crontab(hour=9, minute=0),
-    },
-}
-
 # ── Firebase / FCM ────────────────────────────────────────────────────────────
 FIREBASE_CREDENTIALS_PATH = os.getenv("FIREBASE_CREDENTIALS_PATH", "")
 if FIREBASE_CREDENTIALS_PATH:
@@ -330,5 +314,35 @@ LOGGING = {
             'level': 'DEBUG',
             'propagate': False,
         },
+    },
+}
+
+# Celery Configuration
+CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://127.0.0.1:6379/0')
+CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', 'redis://127.0.0.1:6379/0')
+CELERY_ACCEPT_CONTENT = ['json']
+CELERY_TASK_SERIALIZER = 'json'
+CELERY_RESULT_SERIALIZER = 'json'
+CELERY_TIMEZONE = 'UTC'
+
+# Celery Beat Schedule (configurable via .env)
+from celery.schedules import crontab
+
+REVIEW_DUE_HOUR = int(os.getenv('REVIEW_DUE_HOUR', '9'))
+REVIEW_OVERDUE_INTERVAL = int(os.getenv('REVIEW_OVERDUE_INTERVAL', '2'))
+SUBSCRIPTION_EXPIRING_HOUR = int(os.getenv('SUBSCRIPTION_EXPIRING_HOUR', '8'))
+
+CELERY_BEAT_SCHEDULE = {
+    'check-reviews-due': {
+        'task': 'api.notifications.tasks.check_reviews_due',
+        'schedule': crontab(hour=REVIEW_DUE_HOUR, minute=0),
+    },
+    'check-reviews-overdue': {
+        'task': 'api.notifications.tasks.check_reviews_overdue',
+        'schedule': crontab(minute=0, hour=f'*/{REVIEW_OVERDUE_INTERVAL}'),
+    },
+    'check-subscriptions-expiring': {
+        'task': 'api.notifications.tasks.check_subscriptions_expiring',
+        'schedule': crontab(hour=SUBSCRIPTION_EXPIRING_HOUR, minute=0),
     },
 }

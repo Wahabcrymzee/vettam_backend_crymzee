@@ -5,6 +5,7 @@ Defines API endpoints for plans, subscriptions, payments, and webhooks.
 
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
+from rest_framework.permissions import AllowAny
 
 from api.subscriptions.views import (
     SubscriptionPlanViewSet,
@@ -23,16 +24,21 @@ router.register(r'payments', PaymentViewSet, basename='paymenttransaction')
 router.register(r'history', SubscriptionHistoryViewSet, basename='subscriptionhistory')
 router.register(r'admin', AdminDashboardViewSet, basename='admindashboard')
 
+# Create custom views for public endpoints
+class PublicSubscriptionPlanViewSet(SubscriptionPlanViewSet):
+    """Subscription plans viewset with public read access"""
+    permission_classes = [AllowAny]
+
 # Define URL patterns
 urlpatterns = [
     # Webhook endpoint (must be accessible without authentication)
     path('webhook/', PaystackWebhookViewSet.as_view({'post': 'create'}), name='paystack-webhook'),
     
-    # Employer-specific endpoints
-    path('employer/plans/', SubscriptionPlanViewSet.as_view({
+    # Employer-specific endpoints - PUBLIC PLANS (no auth required)
+    path('employer/plans/', PublicSubscriptionPlanViewSet.as_view({
         'get': 'list'
     }), name='employer-plans'),
-    path('employer/plans/by-type/', SubscriptionPlanViewSet.as_view({
+    path('employer/plans/by-type/', PublicSubscriptionPlanViewSet.as_view({
         'get': 'by_plan_type'
     }), name='employer-plans-by-type'),
     path('employer/plans/comparison/', SubscriptionPlanViewSet.as_view({
