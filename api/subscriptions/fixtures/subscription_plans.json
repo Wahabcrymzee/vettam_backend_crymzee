@@ -1,0 +1,283 @@
+[
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 0,
+    "fields": {
+      "name": "Free Plan",
+      "plan_type": "free",
+      "billing_interval": "yearly",
+      "description": "Get started for free with limited features",
+      "features": [
+        "Up to 5 employees",
+        "Basic employee profiles",
+        "Limited reporting",
+        "Email support",
+        "Mobile app access"
+      ],
+      "max_employees": 0,
+      "price": "0.00",
+      "paystack_plan_code": "PLN_free_plan",
+      "is_active": true,
+      "created_at": "2026-06-19T00:00:00Z",
+      "updated_at": "2026-06-19T00:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 1,
+    "fields": {
+      "name": "Basic Monthly",
+      "plan_type": "basic",
+      "billing_interval": "monthly",
+      "description": "Perfect for small companies getting started with employee management",
+      "features": [
+        "Up to 10 employees",
+        "Basic employee profiles",
+        "Employment history tracking",
+        "Basic reporting",
+        "Email support",
+        "Mobile app access"
+      ],
+      "max_employees": 10,
+      "price": "5000.00",
+      "paystack_plan_code": "PLN_mkxg5nna74xom8o",
+      "is_active": true,
+      "created_at": "2026-06-19T00:00:00Z",
+      "updated_at": "2026-06-19T00:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 2,
+    "fields": {
+      "name": "Basic 6-Month",
+      "plan_type": "basic",
+      "billing_interval": "semi_annual",
+      "description": "Basic plan with 6-month billing (5% discount)",
+      "features": [
+        "Up to 10 employees",
+        "Basic employee profiles",
+        "Employment history tracking",
+        "Basic reporting",
+        "Email support",
+        "Mobile app access"
+      ],
+      "max_employees": 10,
+      "price": "28500.00",
+      "paystack_plan_code": "PLN_z3fmvis266wdzam",
+      "is_active": true,
+      "created_at": "2026-06-19T00:00:00Z",
+      "updated_at": "2026-06-19T00:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 3,
+    "fields": {
+      "name": "Basic Annual",
+      "plan_type": "basic",
+      "billing_interval": "annual",
+      "description": "Basic plan with annual billing (10% discount)",
+      "features": [
+        "Up to 10 employees",
+        "Basic employee profiles",
+        "Employment history tracking",
+        "Basic reporting",
+        "Email support",
+        "Mobile app access"
+      ],
+      "max_employees": 10,
+      "price": "54000.00",
+      "paystack_plan_code": "PLN_4g18tvk46dymp9n",
+      "is_active": true,
+      "created_at": "2026-06-19T00:00:00Z",
+      "updated_at": "2026-06-19T00:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 4,
+    "fields": {
+      "name": "Professional Monthly",
+      "plan_type": "professional",
+      "billing_interval": "monthly",
+      "description": "Advanced features for growing businesses",
+      "features": [
+        "Up to 50 employees",
+        "Advanced employee profiles",
+        "Employment history tracking",
+        "Performance reviews & ratings",
+        "Advanced analytics & reports",
+        "Employee dispute management",
+        "Chat & communication tools",
+        "Priority email support",
+        "Mobile app access",
+        "Custom employee fields"
+      ],
+      "max_employees": 50,
+      "price": "15000.00",
+      "paystack_plan_code": "PLN_fp65d3vaectthuv",
+      "is_active": true,
+      "created_at": "2026-06-19T00:00:00Z",
+      "updated_at": "2026-06-19T00:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 5,
+    "fields": {
+      "name": "Professional 6-Month",
+      "plan_type": "professional",
+      "billing_interval": "semi_annual",
+      "description": "Professional plan with 6-month billing (5% discount)",
+      "features": [
+        "Up to 50 employees",
+        "Advanced employee profiles",
+        "Employment history tracking",
+        "Performance reviews & ratings",
+        "Advanced analytics & reports",
+        "Employee dispute management",
+        "Chat & communication tools",
+        "Priority email support",
+        "Mobile app access",
+        "Custom employee fields"
+      ],
+      "max_employees": 50,
+      "price": "85500.00",
+      "paystack_plan_code": "PLN_3lifv8i8ay6v78k",
+      "is_active": true,
+      "created_at": "2026-06-19T00:00:00Z",
+      "updated_at": "2026-06-19T00:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 6,
+    "fields": {
+      "name": "Professional Annual",
+      "plan_type": "professional",
+      "billing_interval": "annual",
+      "description": "Professional plan with annual billing (10% discount)",
+      "features": [
+        "Up to 50 employees",
+        "Advanced employee profiles",
+        "Employment history tracking",
+        "Performance reviews & ratings",
+        "Advanced analytics & reports",
+        "Employee dispute management",
+        "Chat & communication tools",
+        "Priority email support",
+        "Mobile app access",
+        "Custom employee fields"
+      ],
+      "max_employees": 50,
+      "price": "162000.00",
+      "paystack_plan_code": "PLN_5nhrb4msrfqzz8k",
+      "is_active": true,
+      "created_at": "2026-06-19T00:00:00Z",
+      "updated_at": "2026-06-19T00:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 7,
+    "fields": {
+      "name": "Enterprise Monthly",
+      "plan_type": "enterprise",
+      "billing_interval": "monthly",
+      "description": "Full-featured solution for large organizations",
+      "features": [
+        "Unlimited employees",
+        "Advanced employee profiles",
+        "Employment history tracking",
+        "Performance reviews & ratings",
+        "Advanced analytics & reports",
+        "Employee dispute management",
+        "Chat & communication tools",
+        "Dedicated account manager",
+        "Phone & email support",
+        "Mobile app access",
+        "Custom employee fields",
+        "API access",
+        "Custom integrations",
+        "Advanced security features",
+        "Compliance reporting",
+        "Custom branding"
+      ],
+      "max_employees": 999999,
+      "price": "50000.00",
+      "paystack_plan_code": "PLN_u82n95ywrwha87t",
+      "is_active": true,
+      "created_at": "2026-06-19T00:00:00Z",
+      "updated_at": "2026-06-19T00:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 8,
+    "fields": {
+      "name": "Enterprise 6-Month",
+      "plan_type": "enterprise",
+      "billing_interval": "semi_annual",
+      "description": "Enterprise plan with 6-month billing (5% discount)",
+      "features": [
+        "Unlimited employees",
+        "Advanced employee profiles",
+        "Employment history tracking",
+        "Performance reviews & ratings",
+        "Advanced analytics & reports",
+        "Employee dispute management",
+        "Chat & communication tools",
+        "Dedicated account manager",
+        "Phone & email support",
+        "Mobile app access",
+        "Custom employee fields",
+        "API access",
+        "Custom integrations",
+        "Advanced security features",
+        "Compliance reporting",
+        "Custom branding"
+      ],
+      "max_employees": 999999,
+      "price": "285000.00",
+      "paystack_plan_code": "PLN_fvttqx8x0oy7amf",
+      "is_active": true,
+      "created_at": "2026-06-19T00:00:00Z",
+      "updated_at": "2026-06-19T00:00:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 9,
+    "fields": {
+      "name": "Enterprise Annual",
+      "plan_type": "enterprise",
+      "billing_interval": "annual",
+      "description": "Enterprise plan with annual billing (10% discount)",
+      "features": [
+        "Unlimited employees",
+        "Advanced employee profiles",
+        "Employment history tracking",
+        "Performance reviews & ratings",
+        "Advanced analytics & reports",
+        "Employee dispute management",
+        "Chat & communication tools",
+        "Dedicated account manager",
+        "Phone & email support",
+        "Mobile app access",
+        "Custom employee fields",
+        "API access",
+        "Custom integrations",
+        "Advanced security features",
+        "Compliance reporting",
+        "Custom branding"
+      ],
+      "max_employees": 999999,
+      "price": "540000.00",
+      "paystack_plan_code": "PLN_enterprise_annual",
+      "is_active": true,
+      "created_at": "2026-06-19T00:00:00Z",
+      "updated_at": "2026-06-19T00:00:00Z"
+    }
+  }
+]

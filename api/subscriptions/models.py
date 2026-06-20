@@ -1,0 +1,326 @@
+from django.db import models
+from django.utils.translation import gettext as _
+from django.contrib.auth import get_user_model
+
+from api.core.models import BaseModel, CharFieldSizes, DecimalSizes
+
+User = get_user_model()
+
+
+class SubscriptionPlan(BaseModel):
+    """
+    Subscription plans that can be purchased by companies.
+    Basic, Professional, Enterprise with different billing intervals.
+    """
+    
+    class PlanType(models.TextChoices):
+        FREE = "free", _("Free")
+        BASIC = "basic", _("Basic")
+        PROFESSIONAL = "professional", _("Professional") 
+        ENTERPRISE = "enterprise", _("Enterprise")
+    
+    class BillingInterval(models.TextChoices):
+        MONTHLY = "monthly", _("Monthly")
+        SEMI_ANNUAL = "semi_annual", _("6-Month")
+        ANNUAL = "annual", _("Annual")
+    
+    # Plan identification
+    name = models.CharField(max_length=CharFieldSizes.MEDIUM)  # e.g. "Basic Plan"
+    plan_type = models.CharField(max_length=CharFieldSizes.MEDIUM, choices=PlanType.choices)
+    billing_interval = models.CharField(max_length=CharFieldSizes.MEDIUM, choices=BillingInterval.choices)
+    
+    # Plan details
+    description = models.TextField(blank=True)
+    features = models.JSONField(default=list, help_text="List of features included in this plan")
+    max_employees = models.PositiveIntegerField(help_text="Maximum number of employees allowed")
+    
+    # Pricing
+    price = models.DecimalField(
+        max_digits=DecimalSizes.Price.MAX_DIGITS, 
+        decimal_places=DecimalSizes.Price.DECIMAL_PLACES,
+        help_text="Price in Naira"
+    )
+    
+    # Paystack integration
+    paystack_plan_code = models.CharField(
+        max_length=CharFieldSizes.MEDIUM, 
+        unique=True,
+        help_text="Paystack plan code (e.g., PLN_xxxxxxxxxxxx)"
+    )
+    
+    # Status
+    is_active = models.BooleanField(default=True)
+    
+    class Meta:
+        db_table = "subscription_plans"
+        ordering = ["plan_type", "billing_interval"]
+        unique_together = [["plan_type", "billing_interval"]]
+    
+    def __str__(self):
+        return f"{self.name} - {self.get_billing_interval_display()}"
+    
+    @property
+    def display_price(self):
+        """Format price for display"""
+        return f"₦{self.price:,.2f}"
+
+
+class CompanySubscription(BaseModel):
+    """
+    Tracks the active subscription for each company.
+    Links companies to their current subscription plan.
+    """
+    
+    class SubscriptionStatus(models.TextChoices):
+        ACTIVE = "active", _("Active")
+        INACTIVE = "inactive", _("Inactive") 
+        CANCELLED = "cancelled", _("Cancelled")
+        SUSPENDED = "suspended", _("Suspended")
+        EXPIRED = "expired", _("Expired")
+        ATTENTION = "attention", _("Payment Failed - Attention Required")
+    
+    # Company relationship
+    company = models.OneToOneField(
+        "companies.Company",
+        on_delete=models.CASCADE,
+        related_name="subscription"
+    )
+    
+    # Current plan
+    plan = models.ForeignKey(
+        SubscriptionPlan,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="company_subscriptions"
+    )
+    
+    # Subscription details
+    status = models.CharField(
+        max_length=CharFieldSizes.MEDIUM,
+        choices=SubscriptionStatus.choices,
+        default=SubscriptionStatus.INACTIVE
+    )
+    
+    # Paystack integration fields
+    paystack_subscription_code = models.CharField(
+        max_length=CharFieldSizes.MEDIUM, 
+        blank=True,
+        null=True,
+        help_text="Paystack subscription code"
+    )
+    paystack_customer_code = models.CharField(
+        max_length=CharFieldSizes.MEDIUM,
+        blank=True,
+        null=True,
+        help_text="Paystack customer code"
+    )
+    email_token = models.CharField(
+        max_length=CharFieldSizes.X_Large,
+        blank=True,
+        null=True,
+        help_text="Paystack email token for subscription management"
+    )
+    
+    # Subscription lifecycle
+    start_date = models.DateTimeField(null=True, blank=True)
+    end_date = models.DateTimeField(null=True, blank=True)
+    next_payment_date = models.DateTimeField(null=True, blank=True)
+    
+    # Employee usage tracking
+    current_employee_count = models.PositiveIntegerField(default=0)
+    
+    # Metadata
+    metadata = models.JSONField(default=dict, blank=True)
+    
+    class Meta:
+        db_table = "company_subscriptions"
+        ordering = ["-created_at"]
+    
+    def __str__(self):
+        return f"{self.company.company_name} - {self.plan} ({self.status})"
+    
+    def is_active(self):
+        """Check if subscription is currently active"""
+        return self.status == self.SubscriptionStatus.ACTIVE
+    
+    def can_add_employees(self, additional_count=1):
+        """Check if company can add more employees based on plan limits"""
+        if not self.plan:
+            return False
+        return (self.current_employee_count + additional_count) <= self.plan.max_employees
+    
+    def is_over_employee_limit(self):
+        """Check if company has exceeded employee limit"""
+        if not self.plan:
+            return False
+        return self.current_employee_count > self.plan.max_employees
+
+
+class PaymentTransaction(BaseModel):
+    """
+    Log of all payment transactions for subscriptions.
+    Tracks both successful and failed payment attempts.
+    """
+    
+    class TransactionStatus(models.TextChoices):
+        PENDING = "pending", _("Pending")
+        SUCCESS = "success", _("Success")
+        FAILED = "failed", _("Failed")
+        ABANDONED = "abandoned", _("Abandoned")
+        CANCELLED = "cancelled", _("Cancelled")
+    
+    class TransactionType(models.TextChoices):
+        NEW_SUBSCRIPTION = "new_subscription", _("New Subscription")
+        RENEWAL = "renewal", _("Renewal")
+        UPGRADE = "upgrade", _("Upgrade")
+        DOWNGRADE = "downgrade", _("Downgrade")
+    
+    # Transaction identification
+    reference = models.CharField(
+        max_length=CharFieldSizes.X_Large,
+        unique=True,
+        help_text="Unique transaction reference"
+    )
+    
+    # Related entities
+    company = models.ForeignKey(
+        "companies.Company",
+        on_delete=models.CASCADE,
+        related_name="payment_transactions"
+    )
+    subscription = models.ForeignKey(
+        CompanySubscription,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payment_transactions"
+    )
+    plan = models.ForeignKey(
+        SubscriptionPlan,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payment_transactions"
+    )
+    
+    # Transaction details
+    amount = models.DecimalField(
+        max_digits=DecimalSizes.Price.MAX_DIGITS,
+        decimal_places=DecimalSizes.Price.DECIMAL_PLACES,
+        help_text="Transaction amount in Naira"
+    )
+    status = models.CharField(
+        max_length=CharFieldSizes.MEDIUM,
+        choices=TransactionStatus.choices,
+        default=TransactionStatus.PENDING
+    )
+    transaction_type = models.CharField(
+        max_length=CharFieldSizes.MEDIUM,
+        choices=TransactionType.choices,
+        default=TransactionType.NEW_SUBSCRIPTION
+    )
+    
+    # Paystack response data
+    paystack_response = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="Raw response from Paystack API"
+    )
+    
+    # Additional metadata
+    metadata = models.JSONField(default=dict, blank=True)
+    
+    # Who initiated the transaction
+    initiated_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="initiated_transactions"
+    )
+    
+    class Meta:
+        db_table = "payment_transactions"
+        ordering = ["-created_at"]
+    
+    def __str__(self):
+        return f"{self.reference} - {self.company.company_name} - {self.status}"
+    
+    @property
+    def display_amount(self):
+        """Format amount for display"""
+        return f"₦{self.amount:,.2f}"
+
+
+class SubscriptionHistory(BaseModel):
+    """
+    Track subscription changes and upgrades/downgrades for audit purposes.
+    """
+    
+    class ChangeType(models.TextChoices):
+        CREATED = "created", _("Created")
+        UPGRADED = "upgraded", _("Upgraded")
+        DOWNGRADED = "downgraded", _("Downgraded")
+        RENEWED = "renewed", _("Renewed")
+        CANCELLED = "cancelled", _("Cancelled")
+        SUSPENDED = "suspended", _("Suspended")
+        REACTIVATED = "reactivated", _("Reactivated")
+    
+    # Related subscription
+    subscription = models.ForeignKey(
+        CompanySubscription,
+        on_delete=models.CASCADE,
+        related_name="history"
+    )
+    
+    # Change details
+    change_type = models.CharField(
+        max_length=CharFieldSizes.MEDIUM,
+        choices=ChangeType.choices
+    )
+    
+    # Previous and new plan (for upgrades/downgrades)
+    previous_plan = models.ForeignKey(
+        SubscriptionPlan,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="previous_plan_history"
+    )
+    new_plan = models.ForeignKey(
+        SubscriptionPlan,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="new_plan_history"
+    )
+    
+    # Change context
+    changed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="subscription_changes"
+    )
+    reason = models.TextField(blank=True)
+    
+    # Associated transaction (if any)
+    transaction = models.ForeignKey(
+        PaymentTransaction,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="subscription_history"
+    )
+    
+    # Additional context
+    metadata = models.JSONField(default=dict, blank=True)
+    
+    class Meta:
+        db_table = "subscription_history"
+        ordering = ["-created_at"]
+    
+    def __str__(self):
+        return f"{self.subscription.company.company_name} - {self.change_type} - {self.created_at}"

@@ -1,0 +1,240 @@
+"""
+Example test cases for subscription system using fixtures.
+Demonstrates how to use subscription_plans fixture in tests.
+"""
+
+from django.test import TestCase
+from django.contrib.auth import get_user_model
+from rest_framework.test import APITestCase, APIClient
+from rest_framework import status
+
+from api.subscriptions.models import (
+    SubscriptionPlan,
+    CompanySubscription,
+    PaymentTransaction
+)
+from api.companies.models import Company
+
+User = get_user_model()
+
+
+class SubscriptionPlanFixtureTestCase(TestCase):
+    """Test case that uses the subscription plans fixture."""
+    
+    fixtures = ['api/subscriptions/fixtures/subscription_plans.json']
+    
+    def test_fixture_loads_all_plans(self):
+        """Test that fixture loads exactly 9 subscription plans."""
+        plans = SubscriptionPlan.objects.all()
+        self.assertEqual(plans.count(), 9)
+    
+    def test_basic_plans_loaded(self):
+        """Test that all 3 basic plans are loaded."""
+        basic_plans = SubscriptionPlan.objects.filter(plan_type='basic')
+        self.assertEqual(basic_plans.count(), 3)
+    
+    def test_professional_plans_loaded(self):
+        """Test that all 3 professional plans are loaded."""
+        professional_plans = SubscriptionPlan.objects.filter(plan_type='professional')
+        self.assertEqual(professional_plans.count(), 3)
+    
+    def test_enterprise_plans_loaded(self):
+        """Test that all 3 enterprise plans are loaded."""
+        enterprise_plans = SubscriptionPlan.objects.filter(plan_type='enterprise')
+        self.assertEqual(enterprise_plans.count(), 3)
+    
+    def test_basic_monthly_plan(self):
+        """Test basic monthly plan details."""
+        plan = SubscriptionPlan.objects.get(name='Basic Monthly')
+        self.assertEqual(plan.plan_type, 'basic')
+        self.assertEqual(plan.billing_interval, 'monthly')
+        self.assertEqual(plan.max_employees, 10)
+        self.assertEqual(str(plan.price), '5000.00')
+        self.assertTrue(plan.is_active)
+    
+    def test_professional_monthly_plan(self):
+        """Test professional monthly plan details."""
+        plan = SubscriptionPlan.objects.get(name='Professional Monthly')
+        self.assertEqual(plan.plan_type, 'professional')
+        self.assertEqual(plan.billing_interval, 'monthly')
+        self.assertEqual(plan.max_employees, 50)
+        self.assertEqual(str(plan.price), '15000.00')
+    
+    def test_enterprise_annual_plan(self):
+        """Test enterprise annual plan details."""
+        plan = SubscriptionPlan.objects.get(name='Enterprise Annual')
+        self.assertEqual(plan.plan_type, 'enterprise')
+        self.assertEqual(plan.billing_interval, 'annual')
+        self.assertEqual(plan.max_employees, 999999)
+        self.assertEqual(str(plan.price), '540000.00')
+    
+    def test_all_plans_have_features(self):
+        """Test that all plans have features defined."""
+        plans = SubscriptionPlan.objects.all()
+        for plan in plans:
+            self.assertIsNotNone(plan.features)
+            self.assertGreater(len(plan.features), 0)
+    
+    def test_all_plans_have_paystack_codes(self):
+        """Test that all plans have Paystack plan codes."""
+        plans = SubscriptionPlan.objects.all()
+        for plan in plans:
+            self.assertIsNotNone(plan.paystack_plan_code)
+            self.assertTrue(plan.paystack_plan_code.startswith('PLN_'))
+
+
+class SubscriptionAPIWithFixtureTestCase(APITestCase):
+    """API test cases using the subscription plans fixture."""
+    
+    fixtures = ['api/subscriptions/fixtures/subscription_plans.json']
+    
+    def setUp(self):
+        """Set up test client and create test user with company."""
+        self.client = APIClient()
+        
+        # Create a test user
+        self.user = User.objects.create_user(
+            email='employer@test.com',
+            password='testpass123'
+        )
+        
+        # Create a company owned by this user
+        self.company = Company.objects.create(
+            owner_user=self.user,
+            company_name='Test Company',
+            registration_number='REG12345',
+            business_email='company@test.com'
+        )
+        
+        # Get token for the user (if using token auth)
+        self.client.force_authenticate(user=self.user)
+    
+    def test_get_available_plans(self):
+        """Test getting list of available plans via API."""
+        response = self.client.get('/api/subscriptions/employer/plans/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 9)
+    
+    def test_get_plans_by_type(self):
+        """Test getting plans grouped by type."""
+        response = self.client.get('/api/subscriptions/employer/plans/by-type/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        # Should return 3 groups (basic, professional, enterprise)
+        self.assertEqual(len(response.data), 3)
+    
+    def test_current_subscription_no_subscription(self):
+        """Test getting current subscription when none exists."""
+        response = self.client.get('/api/subscriptions/employer/subscription/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], 'inactive')
+    
+    def test_initialize_payment(self):
+        """Test initializing payment for a plan."""
+        # Get first plan
+        plan = SubscriptionPlan.objects.first()
+        
+        data = {
+            'plan_id': plan.id,
+            'callback_url': 'https://example.com/callback'
+        }
+        
+        response = self.client.post(
+            '/api/subscriptions/employer/payments/initialize/',
+            data,
+            format='json'
+        )
+        
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('access_code', response.data)
+        self.assertIn('authorization_url', response.data)
+        self.assertIn('reference', response.data)
+
+
+class SubscriptionPlanUpdateTestCase(TestCase):
+    """Test case showing how to update fixture after making changes."""
+    
+    fixtures = ['api/subscriptions/fixtures/subscription_plans.json']
+    
+    def test_update_plan_price(self):
+        """Test updating a plan price (would need fixture update)."""
+        plan = SubscriptionPlan.objects.get(name='Basic Monthly')
+        original_price = plan.price
+        
+        # Update price
+        plan.price = 6000
+        plan.save()
+        
+        # Verify change
+        updated_plan = SubscriptionPlan.objects.get(name='Basic Monthly')
+        self.assertEqual(updated_plan.price, 6000)
+        self.assertNotEqual(updated_plan.price, original_price)
+        
+        # Note: To persist this change to fixture, run:
+        # python manage.py dumpdata subscriptions.subscriptionplan --indent 2 > api/subscriptions/fixtures/subscription_plans.json
+    
+    def test_deactivate_plan(self):
+        """Test deactivating a plan."""
+        plan = SubscriptionPlan.objects.get(name='Basic Monthly')
+        plan.is_active = False
+        plan.save()
+        
+        # Verify deactivation
+        updated_plan = SubscriptionPlan.objects.get(pk=plan.pk)
+        self.assertFalse(updated_plan.is_active)
+
+
+class SubscriptionIntegrationTestCase(TestCase):
+    """Integration tests for subscription workflow."""
+    
+    fixtures = ['api/subscriptions/fixtures/subscription_plans.json']
+    
+    def setUp(self):
+        """Set up test data."""
+        self.user = User.objects.create_user(
+            email='test@test.com',
+            password='testpass'
+        )
+        self.company = Company.objects.create(
+            owner_user=self.user,
+            company_name='Integration Test Co',
+            registration_number='INT12345',
+            business_email='test@company.com'
+        )
+        self.plan = SubscriptionPlan.objects.get(name='Basic Monthly')
+    
+    def test_subscription_workflow(self):
+        """Test complete subscription workflow."""
+        # 1. Company has no subscription initially
+        self.assertFalse(hasattr(self.company, 'subscription'))
+        
+        # 2. Create subscription
+        subscription = CompanySubscription.objects.create(
+            company=self.company,
+            plan=self.plan,
+            status=CompanySubscription.SubscriptionStatus.ACTIVE
+        )
+        
+        # 3. Verify subscription is active
+        self.assertTrue(subscription.is_active())
+        self.assertEqual(subscription.plan, self.plan)
+        
+        # 4. Create payment transaction
+        transaction = PaymentTransaction.objects.create(
+            company=self.company,
+            subscription=subscription,
+            plan=self.plan,
+            amount=self.plan.price,
+            reference='TEST-REF-001',
+            status=PaymentTransaction.TransactionStatus.SUCCESS,
+            transaction_type=PaymentTransaction.TransactionType.NEW_SUBSCRIPTION,
+            initiated_by=self.user
+        )
+        
+        # 5. Verify transaction
+        self.assertEqual(transaction.status, 'success')
+        self.assertEqual(transaction.amount, self.plan.price)
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()
