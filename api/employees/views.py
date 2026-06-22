@@ -24,6 +24,7 @@ from api.employees.serializers import (
 )
 from api.jwtauth.models import OTP
 from api.notifications.models import Notification
+from api.notifications.services import notify_user
 
 
 
@@ -56,20 +57,19 @@ class EmployeeDashboardViewSet(GenericDotsViewSet, RetrieveDotsModelMixin):
         try:
             employer_user = employee.company.owner_user
             
-            Notification.objects.create(
+            notify_user(
                 user=employer_user,
                 title="Employee History Updated",
                 body=f"{employee.full_name}'s work history has been updated.",
                 notification_type=Notification.NotificationType.EMPLOYEE_HISTORY_UPDATED,
-                is_priority=False,
                 ref_id=employee.id,
                 data={
-                    'employee_id': employee.id,
-                    'employee_name': employee.full_name,
-                    'updated_fields': updated_fields,
-                    'updated_by': f"{request.user.first_name} {request.user.last_name}",
-                    'updated_date': timezone.now().isoformat()
-                }
+                    "employee_id": employee.id,
+                    "employee_name": employee.full_name,
+                    "updated_fields": updated_fields,
+                    "updated_by": request.user.email,
+                    "updated_date": timezone.now().isoformat(),
+                },
             )
         except Exception:
             pass  # Silently fail if company or owner not found

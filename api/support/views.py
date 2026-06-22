@@ -1,4 +1,4 @@
-from rest_framework.mixins import ListModelMixin
+from rest_framework.mixins import ListModelMixin, RetrieveModelMixin
 from rest_framework.permissions import IsAuthenticated
 
 from api.core import helper
@@ -13,13 +13,13 @@ from api.support.serializers import (
 )
 
 
-class SupportTicketViewSet(ListModelMixin, GenericDotsViewSet):
+class SupportTicketViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet):
     serializer_class = SupportTicketSerializer
     serializer_create_class = CreateSupportTicketSerializer
     permission_classes = [IsAuthenticated, IsEmployeeOrEmployer]
 
     def get_queryset(self):
-        return SupportTicket.objects.filter(user=self.request.user).order_by("-created_at")
+        return SupportTicket.objects.filter(user=self.request.user).prefetch_related('remarks').order_by("-created_at")
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer_create(data=request.data)
@@ -35,6 +35,10 @@ class SupportTicketViewSet(ListModelMixin, GenericDotsViewSet):
             return helper.SuccessResponse(self.paginator.get_paginated_response(serializer.data, json=True))
         serializer = self.get_serializer(queryset, many=True)
         return helper.SuccessResponse({"data": serializer.data})
+
+    def retrieve(self, request, *args, **kwargs):
+        """Get ticket details with remarks"""
+        return super().retrieve(request, *args, **kwargs)
 
 
 class FeedbackViewSet(GenericDotsViewSet):

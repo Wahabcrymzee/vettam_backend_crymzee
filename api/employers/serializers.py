@@ -10,7 +10,7 @@ from api.core.utils import DotsValidationError
 from api.core.validators import validate_nin, validate_profile_picture
 from api.companies.models import Company, CompanyBankDetail
 from api.disputes.models import Dispute
-from api.employees.models import EmployeeProfile
+from api.employees.models import EmployeeProfile, EmployeeBankDetail
 from api.employers.models import EmployerActivity
 from api.employment.models import EmploymentRecord
 from api.reviews.models import PerformanceReview
@@ -89,6 +89,32 @@ class EmployerAddEmployeeSerializer(serializers.Serializer):
         required=True,
         error_messages={"required": "Please confirm the accuracy of the information provided."},
     )
+    
+    # Bank Details (Optional)
+    bank_name = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text="Optional: Bank name for the employee's account"
+    )
+    account_name = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text="Optional: Account holder name"
+    )
+    account_number = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        help_text="Optional: Bank account number"
+    )
+    account_type = serializers.ChoiceField(
+        choices=EmployeeBankDetail.AccountType.choices,
+        required=False,
+        allow_null=True,
+        help_text="Optional: Type of bank account (savings, domiciliary, current)"
+    )
 
     def validate_first_name(self, value):
         if not re.match(r"^[A-Za-z\s\-']+$", value):
@@ -118,6 +144,17 @@ class EmployerAddEmployeeSerializer(serializers.Serializer):
             raise DotsValidationError({"phone_number": ["An employee with this phone number already exists."]})
         if EmployeeProfile.objects.filter(nin_number=nin_number).exists():
             raise DotsValidationError({"nin_number": ["This NIN is already in use."]})
+
+        # Validate bank details if provided
+        bank_fields = ["bank_name", "account_name", "account_number", "account_type"]
+        bank_data_provided = any(attrs.get(field) for field in bank_fields)
+        
+        if bank_data_provided:
+            # If any bank field is provided, all required bank fields must be provided
+            if not all(attrs.get(field) for field in bank_fields):
+                raise DotsValidationError({
+                    "bank_details": ["If you provide bank details, all fields (bank_name, account_name, account_number, account_type) are required."]
+                })
 
         return attrs
 
@@ -150,12 +187,23 @@ class EmployerAddEmployeeSerializer(serializers.Serializer):
             industry=data["industry"],
         )
 
+        # Create bank details if provided
+        if all(data.get(field) for field in ["bank_name", "account_name", "account_number", "account_type"]):
+            EmployeeBankDetail.objects.create(
+                employee=employee_profile,
+                bank_name=data["bank_name"],
+                account_name=data["account_name"],
+                account_number=data["account_number"],
+                account_type=data["account_type"],
+            )
+
         send_employee_welcome_email(employee_profile, email, raw_password)
         return employee_profile
 class ReturnAddedEmployeeSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source="user.email", read_only=True)
     phone_number = serializers.CharField(source="user.phone_number", read_only=True)
     profile_picture = serializers.SerializerMethodField()
+    bank_details = serializers.SerializerMethodField()
 
     class Meta:
         model = EmployeeProfile
@@ -170,6 +218,7 @@ class ReturnAddedEmployeeSerializer(serializers.ModelSerializer):
             "designation",
             "industry",
             "profile_picture",
+            "bank_details",
         )
 
     def get_profile_picture(self, obj):
@@ -178,6 +227,21 @@ class ReturnAddedEmployeeSerializer(serializers.ModelSerializer):
             base = getattr(django_settings, "BASE_URL", "").rstrip("/")
             return f"{base}{obj.profile_picture.url}"
         return None
+    
+    def get_bank_details(self, obj):
+        """Return bank details if available, otherwise None"""
+        try:
+            bd = obj.bank_detail
+            return {
+                "id": bd.id,
+                "bank_name": bd.bank_name,
+                "account_name": bd.account_name,
+                "account_number": bd.account_number,
+                "account_type": bd.account_type,
+                "account_type_display": bd.get_account_type_display(),
+            }
+        except EmployeeBankDetail.DoesNotExist:
+            return None
 
 
 # ---------------------------------------------------------------------------

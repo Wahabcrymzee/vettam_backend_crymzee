@@ -112,6 +112,9 @@ class AdminActivityLog(BaseModel):
         STAFF_DEACTIVATED = "staff_deactivated", _("Staff Deactivated")
         STAFF_REACTIVATED = "staff_reactivated", _("Staff Reactivated")
         INVITATION_CANCELLED = "invitation_cancelled", _("Invitation Cancelled")
+        # Support Tickets
+        TICKET_UPDATED = "ticket_updated", _("Ticket Updated")
+        TICKET_RESOLVED = "ticket_resolved", _("Ticket Resolved")
 
     admin = models.ForeignKey(
         "users.User",

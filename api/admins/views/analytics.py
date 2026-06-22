@@ -14,6 +14,7 @@ from api.disputes.models import Dispute
 from api.employees.models import EmployeeProfile
 from api.employment.models import EmploymentRecord
 from api.reviews.models import PerformanceReview
+from api.subscriptions.models import CompanySubscription, PaymentTransaction, SubscriptionPlan
 
 
 RANGE_DAYS = {
@@ -37,6 +38,7 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
         GET /admin/analytics/staff/
         GET /admin/analytics/disputes/
         GET /admin/analytics/revenue/
+        GET /admin/analytics/subscriptions/
     """
 
     permission_classes = [IsAdminOrSuperAdmin]
@@ -102,6 +104,16 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
             created_at__gte=prev_start, created_at__lt=start
         ).count()
 
+        # Subscriptions
+        total_subscriptions = CompanySubscription.objects.count()
+        active_subscriptions = CompanySubscription.objects.filter(
+            status=CompanySubscription.SubscriptionStatus.ACTIVE
+        ).count()
+        new_subscriptions = CompanySubscription.objects.filter(created_at__gte=start).count()
+        prev_subscriptions = CompanySubscription.objects.filter(
+            created_at__gte=prev_start, created_at__lt=start
+        ).count()
+
         # Staff (employees)
         total_staff = EmployeeProfile.objects.count()
         new_staff = EmployeeProfile.objects.filter(created_at__gte=start).count()
@@ -128,9 +140,10 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
             is_visible=True
         ).aggregate(avg=Avg("rating"))["avg"]
 
-        # Growth trend — combined chart (companies + staff per period)
+        # Growth trend — combined chart (companies + staff + subscriptions per period)
         company_trend = self._trend_data(Company.objects, "created_at", range_param, start)
         staff_trend = self._trend_data(EmployeeProfile.objects, "created_at", range_param, start)
+        subscription_trend = self._trend_data(CompanySubscription.objects, "created_at", range_param, start)
 
         return helper.SuccessResponse({
             "range": range_param,
@@ -139,6 +152,12 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
                     "total": total_companies,
                     "new_in_range": new_companies,
                     "growth_pct": self._growth_pct(new_companies, prev_companies),
+                },
+                "subscriptions": {
+                    "total": total_subscriptions,
+                    "active": active_subscriptions,
+                    "new_in_range": new_subscriptions,
+                    "growth_pct": self._growth_pct(new_subscriptions, prev_subscriptions),
                 },
                 "staff": {
                     "total": total_staff,
@@ -159,6 +178,7 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
             },
             "charts": {
                 "company_growth": company_trend,
+                "subscription_growth": subscription_trend,
                 "staff_growth": staff_trend,
             },
         })
@@ -413,14 +433,185 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
         })
 
     # ------------------------------------------------------------------ #
-    # Revenue (payroll-based — subscription model not yet implemented)    #
+    # Subscriptions Analytics                                            #
+    # ------------------------------------------------------------------ #
+
+    @action(detail=False, methods=["GET"])
+    def subscriptions(self, request):
+        """
+        Subscription and revenue analytics based on CompanySubscription and PaymentTransaction.
+        """
+        range_param, now, start, prev_start = self._parse_range(request)
+
+        # Subscription counts
+        total_subscriptions = CompanySubscription.objects.count()
+        active_subscriptions = CompanySubscription.objects.filter(
+            status=CompanySubscription.SubscriptionStatus.ACTIVE
+        ).count()
+        inactive_subscriptions = CompanySubscription.objects.filter(
+            status=CompanySubscription.SubscriptionStatus.INACTIVE
+        ).count()
+        suspended_subscriptions = CompanySubscription.objects.filter(
+            status=CompanySubscription.SubscriptionStatus.SUSPENDED
+        ).count()
+        cancelled_subscriptions = CompanySubscription.objects.filter(
+            status=CompanySubscription.SubscriptionStatus.CANCELLED
+        ).count()
+        expired_subscriptions = CompanySubscription.objects.filter(
+            status=CompanySubscription.SubscriptionStatus.EXPIRED
+        ).count()
+        attention_subscriptions = CompanySubscription.objects.filter(
+            status=CompanySubscription.SubscriptionStatus.ATTENTION
+        ).count()
+        new_subscriptions = CompanySubscription.objects.filter(created_at__gte=start).count()
+        prev_subscriptions = CompanySubscription.objects.filter(
+            created_at__gte=prev_start, created_at__lt=start
+        ).count()
+
+        # Plan distribution
+        plan_counts = (
+            CompanySubscription.objects
+            .values("plan__plan_type", "plan__name")
+            .annotate(count=Count("id"))
+            .order_by("-count")
+        )
+        plan_distribution = {
+            "labels": [f"{p['plan__name']}" for p in plan_counts],
+            "data": [p["count"] for p in plan_counts],
+        }
+
+        # Revenue metrics
+        total_revenue = PaymentTransaction.objects.filter(
+            status=PaymentTransaction.TransactionStatus.SUCCESS
+        ).aggregate(total=Sum("amount"))["total"] or 0
+        
+        period_revenue = PaymentTransaction.objects.filter(
+            status=PaymentTransaction.TransactionStatus.SUCCESS,
+            created_at__gte=start
+        ).aggregate(total=Sum("amount"))["total"] or 0
+        
+        prev_period_revenue = PaymentTransaction.objects.filter(
+            status=PaymentTransaction.TransactionStatus.SUCCESS,
+            created_at__gte=prev_start,
+            created_at__lt=start
+        ).aggregate(total=Sum("amount"))["total"] or 0
+
+        # Transactions
+        total_transactions = PaymentTransaction.objects.count()
+        successful_transactions = PaymentTransaction.objects.filter(
+            status=PaymentTransaction.TransactionStatus.SUCCESS
+        ).count()
+        failed_transactions = PaymentTransaction.objects.filter(
+            status=PaymentTransaction.TransactionStatus.FAILED
+        ).count()
+        pending_transactions = PaymentTransaction.objects.filter(
+            status=PaymentTransaction.TransactionStatus.PENDING
+        ).count()
+
+        # Revenue trend
+        if range_param in ("7days", "30days"):
+            trunc_fn, fmt = TruncDay, "%b %d"
+        elif range_param == "90days":
+            trunc_fn, fmt = TruncWeek, "%b %d"
+        else:
+            trunc_fn, fmt = TruncMonth, "%b %Y"
+
+        revenue_trend_rows = (
+            PaymentTransaction.objects
+            .filter(status=PaymentTransaction.TransactionStatus.SUCCESS, created_at__gte=start)
+            .annotate(period=trunc_fn("created_at"))
+            .values("period")
+            .annotate(total=Sum("amount"))
+            .order_by("period")
+        )
+        revenue_trend = {
+            "labels": [r["period"].strftime(fmt) for r in revenue_trend_rows],
+            "data": [float(r["total"] or 0) for r in revenue_trend_rows],
+        }
+
+        # Subscription trend
+        subscription_trend = self._trend_data(
+            CompanySubscription.objects, "created_at", range_param, start
+        )
+
+        # Top companies by subscription value
+        top_by_value = (
+            CompanySubscription.objects
+            .filter(status=CompanySubscription.SubscriptionStatus.ACTIVE)
+            .select_related("company", "plan")
+            .values("company__id", "company__company_name", "plan__price")
+            .annotate(count=Count("id"))
+            .order_by("-plan__price")
+            [:5]
+        )
+
+        return helper.SuccessResponse({
+            "range": range_param,
+            "kpis": {
+                "subscriptions": {
+                    "total": total_subscriptions,
+                    "active": active_subscriptions,
+                    "inactive": inactive_subscriptions,
+                    "suspended": suspended_subscriptions,
+                    "cancelled": cancelled_subscriptions,
+                    "expired": expired_subscriptions,
+                    "attention": attention_subscriptions,
+                    "new_in_range": new_subscriptions,
+                    "growth_pct": self._growth_pct(new_subscriptions, prev_subscriptions),
+                },
+                "revenue": {
+                    "total_lifetime": float(total_revenue),
+                    "period_revenue": float(period_revenue),
+                    "revenue_growth_pct": self._growth_pct(period_revenue, prev_period_revenue),
+                    "avg_revenue_per_subscription": float(total_revenue / total_subscriptions) if total_subscriptions > 0 else 0,
+                },
+                "transactions": {
+                    "total": total_transactions,
+                    "successful": successful_transactions,
+                    "failed": failed_transactions,
+                    "pending": pending_transactions,
+                    "success_rate": round((successful_transactions / total_transactions) * 100, 1) if total_transactions > 0 else 0,
+                },
+            },
+            "charts": {
+                "subscription_status_distribution": {
+                    "labels": ["Active", "Inactive", "Suspended", "Cancelled", "Expired", "Attention"],
+                    "data": [
+                        active_subscriptions,
+                        inactive_subscriptions,
+                        suspended_subscriptions,
+                        cancelled_subscriptions,
+                        expired_subscriptions,
+                        attention_subscriptions,
+                    ],
+                },
+                "plan_distribution": plan_distribution,
+                "revenue_trend": revenue_trend,
+                "subscription_trend": subscription_trend,
+                "transaction_status_distribution": {
+                    "labels": ["Successful", "Failed", "Pending"],
+                    "data": [successful_transactions, failed_transactions, pending_transactions],
+                },
+            },
+            "top_companies_by_subscription": [
+                {
+                    "id": r["company__id"],
+                    "company_name": r["company__company_name"],
+                    "plan_price": float(r["plan__price"]),
+                }
+                for r in top_by_value
+            ],
+        })
+
+    # ------------------------------------------------------------------ #
+    # Revenue (payroll-based — subscription model now implemented)    #
     # ------------------------------------------------------------------ #
 
     @action(detail=False, methods=["GET"])
     def revenue(self, request):
         """
         Payroll / compensation insights derived from EmploymentRecord.salary.
-        Full revenue analytics require a subscription/payment model (not yet implemented).
+        Also includes subscription revenue analytics.
         """
         range_param, now, start, prev_start = self._parse_range(request)
 
@@ -485,15 +676,26 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
             "data": [float(r["total"] or 0) for r in payroll_trend_rows],
         }
 
+        # Subscription revenue
+        subscription_revenue = PaymentTransaction.objects.filter(
+            status=PaymentTransaction.TransactionStatus.SUCCESS
+        ).aggregate(total=Sum("amount"))["total"] or 0
+
         return helper.SuccessResponse({
             "range": range_param,
-            "revenue_model_available": False,
-            "note": "Revenue data is based on employee salary fields. Subscription/payment analytics require a revenue model.",
+            "revenue_model_available": True,
+            "note": "Revenue data includes both employee payroll and subscription payments.",
             "kpis": {
-                "total_payroll": total_payroll,
-                "avg_salary": round(avg_salary, 2),
-                "records_with_salary": totals["records_with_salary"],
-                "payroll_growth_pct": self._growth_pct(total_payroll, prev_payroll),
+                "payroll": {
+                    "total_payroll": total_payroll,
+                    "avg_salary": round(avg_salary, 2),
+                    "records_with_salary": totals["records_with_salary"],
+                    "payroll_growth_pct": self._growth_pct(total_payroll, prev_payroll),
+                },
+                "subscriptions": {
+                    "total_subscription_revenue": float(subscription_revenue),
+                    "total_revenue": total_payroll + float(subscription_revenue),
+                },
             },
             "charts": {
                 "payroll_trend": payroll_trend,

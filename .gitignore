@@ -188,3 +188,4 @@ Thumbs.db
 /.vscode
 cursorignore
 .cursorindexingignore
+.secrets/

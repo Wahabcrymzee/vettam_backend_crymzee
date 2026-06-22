@@ -5,6 +5,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from api.notifications.models import Notification
+from api.notifications.services import notify_user
 from api.employment.models import EmploymentRecord
 from api.reviews.models import PerformanceReview
 
@@ -52,7 +53,7 @@ def check_reviews_due():
             is_read=False
         ).exists():
 
-            Notification.objects.create(
+            notify_user(
                 user=employer_user,
                 title=f"Performance Review Due in {days_remaining} Days",
                 body=f"Performance review for {employee_name} is due on {record.review_due_date}",
@@ -60,12 +61,12 @@ def check_reviews_due():
                 is_priority=True,
                 ref_id=record.id,
                 data={
-                    'employee_id': record.employee.id,
-                    'employee_name': employee_name,
-                    'record_id': record.id,
-                    'due_date': record.review_due_date.isoformat(),
-                    'days_left': days_remaining
-                }
+                    "employee_id": record.employee.id,
+                    "employee_name": employee_name,
+                    "record_id": record.id,
+                    "due_date": record.review_due_date.isoformat(),
+                    "days_left": days_remaining,
+                },
             )
 
     return f"Review due checks completed"
@@ -111,7 +112,7 @@ def check_reviews_overdue():
             is_read=False
         ).exists():
 
-            Notification.objects.create(
+            notify_user(
                 user=employer_user,
                 title="URGENT: Performance Review OVERDUE",
                 body=f"Performance review for {employee_name} is {days_overdue} days overdue!",
@@ -119,12 +120,12 @@ def check_reviews_overdue():
                 is_priority=True,
                 ref_id=record.id,
                 data={
-                    'employee_id': record.employee.id,
-                    'employee_name': employee_name,
-                    'record_id': record.id,
-                    'due_date': record.review_due_date.isoformat(),
-                    'days_overdue': days_overdue
-                }
+                    "employee_id": record.employee.id,
+                    "employee_name": employee_name,
+                    "record_id": record.id,
+                    "due_date": record.review_due_date.isoformat(),
+                    "days_overdue": days_overdue,
+                },
             )
 
     return f"Overdue review checks completed"
@@ -159,20 +160,23 @@ def check_subscriptions_expiring():
             is_read=False
         ).exists():
 
-            Notification.objects.create(
+            notify_user(
                 user=employer_user,
                 title=f"Your Subscription Expires in {days_left} Days",
-                body=f"Your {sub.plan.name} subscription expires on {sub.next_payment_date.date()}. Renew now to avoid interruption.",
+                body=(
+                    f"Your {sub.plan.name} subscription expires on "
+                    f"{sub.next_payment_date.date()}. Renew now to avoid interruption."
+                ),
                 notification_type=Notification.NotificationType.SUBSCRIPTION_EXPIRING,
                 is_priority=True,
                 ref_id=sub.id,
                 data={
-                    'subscription_id': sub.id,
-                    'plan_name': sub.plan.name,
-                    'plan_type': sub.plan.plan_type,
-                    'expiry_date': sub.next_payment_date.isoformat(),
-                    'days_left': days_left
-                }
+                    "subscription_id": sub.id,
+                    "plan_name": sub.plan.name,
+                    "plan_type": sub.plan.plan_type,
+                    "expiry_date": sub.next_payment_date.isoformat(),
+                    "days_left": days_left,
+                },
             )
 
     return f"Subscription expiry checks completed"

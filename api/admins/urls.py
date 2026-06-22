@@ -1,6 +1,6 @@
 from django.urls import path
 
-from api.admins.views import auth, invitations, dashboard, companies, employees, disputes, activity_logs, analytics
+from api.admins.views import auth, invitations, dashboard, companies, employees, disputes, activity_logs, analytics, support
 
 urlpatterns = [
     # Authentication & Profile
@@ -175,6 +175,11 @@ urlpatterns = [
         name="admin-analytics-disputes"
     ),
     path(
+        "analytics/subscriptions/",
+        analytics.AdminAnalyticsViewSet.as_view({"get": "subscriptions"}),
+        name="admin-analytics-subscriptions"
+    ),
+    path(
         "analytics/revenue/",
         analytics.AdminAnalyticsViewSet.as_view({"get": "revenue"}),
         name="admin-analytics-revenue"
@@ -195,5 +200,30 @@ urlpatterns = [
             "post": "create"
         }),
         name="admin-dispute-messages"
+    ),
+
+    # Support Tickets Management
+    path(
+        "support/tickets/",
+        support.AdminSupportTicketViewSet.as_view({"get": "list"}),
+        name="admin-support-tickets"
+    ),
+    path(
+        "support/tickets/stats/",
+        support.AdminSupportTicketViewSet.as_view({"get": "stats"}),
+        name="admin-support-tickets-stats"
+    ),
+    path(
+        "support/tickets/<int:pk>/",
+        support.AdminSupportTicketViewSet.as_view({
+            "get": "retrieve",
+            "patch": "partial_update"
+        }),
+        name="admin-support-ticket-detail"
+    ),
+    path(
+        "support/tickets/<int:pk>/close/",
+        support.AdminSupportTicketViewSet.as_view({"post": "close"}),
+        name="admin-support-ticket-close"
     ),
 ]

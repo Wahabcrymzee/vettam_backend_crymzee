@@ -1,77 +1,149 @@
+import logging
+
 from firebase_admin import messaging
-from api.notifications.models import  Notification
 from fcm_django.models import FCMDevice
 
+from api.notifications.models import Notification
 
-def send_notification(device_id, title, message, details, badge=1):
-    notification = messaging.Notification(title=title, body=message)
-    apns_config = messaging.APNSConfig(payload=messaging.APNSPayload(messaging.Aps(badge=badge)))
-    message = messaging.Message(notification=notification, data=details, token=device_id, apns=apns_config)
-    response = messaging.send(message)
-    return response
+logger = logging.getLogger(__name__)
+
+
+def _stringify_fcm_data(data):
+    """FCM data payloads must only contain string values."""
+    if not data:
+        return {}
+    return {str(key): "" if value is None else str(value) for key, value in data.items()}
 
 
 def get_unread_notification_count(user):
-    """
-    Calculates the number of unread notifications for a given user.
-    """
     return Notification.objects.filter(user=user, is_read=False).count()
 
-def send_and_save_notification(user, title, message, ref_id, details):
-    # Check if user has notifications enabled
-    if not user.is_notification_enabled:
-        print(f"Notifications disabled for user {user.id}. Skipping notification.")
-        return
 
-    try:
-        Notification.objects.create(
-            title=title,
-            body=message,
-            user=user,
-            ref_id=ref_id,
-            data=details
-        )
-    except Exception as e:
-        print(f"Failed to save notification for user {user.id}: {e}")
-
-    try:
-        # Calculate current unread count AFTER saving the new notification
+def send_push_notification(user, *, title, body, data=None, badge=None):
+    if badge is None:
         badge = get_unread_notification_count(user)
-        print(f"Sending notification to user {user.id} with title '{title}' and message '{message}'")
-        print(f"Ref ID: {ref_id}")
-        print(f"Details: {details}")
-        print(f"User {user.id} has notifications enabled.")
-        print(f"Total unread notifications for user {user.id}: {badge}")
-        print(f"Preparing to send FCM notification to user {user.id}")
-        print(f"Calculated badge count {badge} for user {user.id}")
-        devices = FCMDevice.objects.filter(user=user, active=True)
-        for device in devices:
-            try:
-                print(f"details: {details}")
-                print(f"in Try of sending FCM to user {user.id} on device {device.id}")
-                send_notification(device.registration_id, title, message, details, badge)
-            except Exception as e:
-                print(f"FCM send failed for user {user.id} on device {device.id}: {e}")
-    except Exception as e:
-        print(f"Device fetching or sending failed for user {user.id}: {e}")
+
+    payload = _stringify_fcm_data(data)
+    payload.setdefault("title", title)
+    payload.setdefault("body", body)
+
+    devices = FCMDevice.objects.filter(user=user, active=True)
+    if not devices.exists():
+        logger.debug("No active FCM devices for user %s", user.id)
+        return []
+
+    responses = []
+    for device in devices:
+        try:
+            message = messaging.Message(
+                notification=messaging.Notification(title=title, body=body),
+                data=payload,
+                token=device.registration_id,
+                apns=messaging.APNSConfig(
+                    payload=messaging.APNSPayload(
+                        aps=messaging.Aps(badge=badge, sound="default")
+                    )
+                ),
+                android=messaging.AndroidConfig(
+                    priority="high",
+                    notification=messaging.AndroidNotification(
+                        sound="default",
+                        click_action="FLUTTER_NOTIFICATION_CLICK",
+                    ),
+                ),
+            )
+            response = messaging.send(message)
+            responses.append(response)
+        except Exception:
+            logger.exception(
+                "FCM send failed for user %s on device %s",
+                user.id,
+                device.id,
+            )
+    return responses
+
+
+def notify_user(
+    user,
+    *,
+    title,
+    body,
+    notification_type=Notification.NotificationType.SYSTEM,
+    ref_id=None,
+    data=None,
+    is_priority=False,
+    send_push=True,
+):
+    """
+    Save an in-app notification and optionally send it to registered FCM devices.
+    """
+    if not getattr(user, "is_notification_enabled", True):
+        logger.debug("Notifications disabled for user %s", user.id)
+        return None
+
+    notification_data = data or {}
+    notification = Notification.objects.create(
+        user=user,
+        title=title,
+        body=body,
+        notification_type=notification_type,
+        is_priority=is_priority,
+        ref_id=ref_id,
+        data=notification_data,
+    )
+
+    if send_push:
+        push_data = {
+            **notification_data,
+            "notification_id": notification.id,
+            "notification_type": notification_type,
+            "ref_id": ref_id or "",
+            "is_priority": is_priority,
+        }
+        try:
+            send_push_notification(
+                user,
+                title=title,
+                body=body,
+                data=push_data,
+                badge=get_unread_notification_count(user),
+            )
+        except Exception:
+            logger.exception("Push notification failed for user %s", user.id)
+
+    return notification
+
+
+def send_and_save_notification(user, title, message, ref_id, details):
+    """Backward-compatible wrapper used by older notification call sites."""
+    return notify_user(
+        user,
+        title=title,
+        body=message,
+        ref_id=ref_id,
+        data=details or {},
+    )
+
 
 def send_badge_clear_notification(user):
-    """
-    Sends a silent FCM notification to clear the badge count for a user's devices.
-    """
-    try:
-        devices = FCMDevice.objects.filter(user=user, active=True)
-        for device in devices:
-            try:
-                # Send a silent notification with badge: 0
-                message = messaging.Message(
-                    token=device.registration_id,
-                    apns=messaging.APNSConfig(payload=messaging.APNSPayload(messaging.Aps(badge=0, content_available=True))),
-                    data={'action': 'clear_badge'} 
-                )
-                messaging.send(message)
-                print(f"FCM badge clear sent for user {user.id} on device {device.id}")
-            except Exception as e:
-                print(f"FCM badge clear failed for user {user.id} on device {device.id}: {e}")
-    except Exception as e:
-        print(f"Device fetching or badge clearing failed for user {user.id}: {e}")
+    """Send a silent push to clear the app badge after notifications are read."""
+    devices = FCMDevice.objects.filter(user=user, active=True)
+    for device in devices:
+        try:
+            message = messaging.Message(
+                token=device.registration_id,
+                apns=messaging.APNSConfig(
+                    payload=messaging.APNSPayload(
+                        aps=messaging.Aps(badge=0, content_available=True)
+                    )
+                ),
+                android=messaging.AndroidConfig(priority="high"),
+                data={"action": "clear_badge"},
+            )
+            messaging.send(message)
+        except Exception:
+            logger.exception(
+                "FCM badge clear failed for user %s on device %s",
+                user.id,
+                device.id,
+            )

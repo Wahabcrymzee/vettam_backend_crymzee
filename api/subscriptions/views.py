@@ -83,6 +83,34 @@ class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMix
             self.permission_classes = [permissions.IsAuthenticated]
         return super().get_permissions()
 
+    def update(self, request, *args, **kwargs):
+        """Update subscription plan (admin only)"""
+        plan = self.get_object()
+        serializer = self.get_serializer(plan, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        
+        logger.info(f"Admin {request.user.email} updated subscription plan: {plan.name}")
+        
+        return Response({
+            'message': f'Plan "{plan.name}" updated successfully',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+
+    def partial_update(self, request, *args, **kwargs):
+        """Partially update subscription plan (admin only)"""
+        plan = self.get_object()
+        serializer = self.get_serializer(plan, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        
+        logger.info(f"Admin {request.user.email} partially updated subscription plan: {plan.name}")
+        
+        return Response({
+            'message': f'Plan "{plan.name}" updated successfully',
+            'data': serializer.data
+        }, status=status.HTTP_200_OK)
+
     @action(detail=False, methods=['get'])
     def by_plan_type(self, request):
         """

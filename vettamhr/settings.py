@@ -226,13 +226,29 @@ BASE_URL = os.getenv("BASE_URL", "http://localhost:8000")
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
 
 # ── Firebase / FCM ────────────────────────────────────────────────────────────
-FIREBASE_CREDENTIALS_PATH = os.getenv("FIREBASE_CREDENTIALS_PATH", "")
+FIREBASE_CREDENTIALS_PATH = os.getenv(
+    "FIREBASE_CREDENTIALS_PATH",
+    os.getenv("FIREBASE_CREDENTIALS", ""),
+)
 if FIREBASE_CREDENTIALS_PATH:
+    import logging
+
     import firebase_admin
     from firebase_admin import credentials as fb_credentials
-    if not firebase_admin._apps:
-        _cred = fb_credentials.Certificate(FIREBASE_CREDENTIALS_PATH)
-        firebase_admin.initialize_app(_cred)
+
+    _fcm_credentials_path = Path(FIREBASE_CREDENTIALS_PATH)
+    if not _fcm_credentials_path.is_absolute():
+        _fcm_credentials_path = BASE_DIR / _fcm_credentials_path
+
+    if _fcm_credentials_path.exists():
+        if not firebase_admin._apps:
+            firebase_admin.initialize_app(
+                fb_credentials.Certificate(str(_fcm_credentials_path))
+            )
+    else:
+        logging.getLogger(__name__).warning(
+            "Firebase credentials file not found at %s", _fcm_credentials_path
+        )
 
 FCM_DJANGO_SETTINGS = {
     "DEFAULT_FIREBASE_APP": None,

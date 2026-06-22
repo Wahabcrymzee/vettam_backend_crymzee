@@ -4,6 +4,7 @@ from django.utils import timezone
 
 from api.employees.models import EmployeeProfile
 from api.notifications.models import Notification
+from api.notifications.services import notify_user
 
 
 @receiver(post_save, sender=EmployeeProfile)
@@ -15,19 +16,18 @@ def notify_employee_added(sender, instance, created, **kwargs):
             company = instance.company
             employer_user = company.owner_user
             
-            Notification.objects.create(
+            notify_user(
                 user=employer_user,
                 title="New Employee Added",
                 body=f"New employee {instance.full_name} has been added to your company.",
                 notification_type=Notification.NotificationType.EMPLOYEE_ADDED,
-                is_priority=False,
                 ref_id=instance.id,
                 data={
-                    'employee_id': instance.id,
-                    'employee_name': instance.full_name,
-                    'employee_email': instance.user.email,
-                    'added_date': timezone.now().isoformat()
-                }
+                    "employee_id": instance.id,
+                    "employee_name": instance.full_name,
+                    "employee_email": instance.user.email,
+                    "added_date": timezone.now().isoformat(),
+                },
             )
         except Exception as e:
             # Silently handle if company or owner not found
@@ -42,18 +42,17 @@ def notify_employee_removed(sender, instance, **kwargs):
         company = instance.company
         employer_user = company.owner_user
         
-        Notification.objects.create(
+        notify_user(
             user=employer_user,
             title="Employee Removed",
             body=f"Employee {instance.full_name} has been removed from your company.",
             notification_type=Notification.NotificationType.EMPLOYEE_REMOVED,
-            is_priority=False,
             ref_id=instance.id,
             data={
-                'employee_id': instance.id,
-                'employee_name': instance.full_name,
-                'removed_date': timezone.now().isoformat()
-            }
+                "employee_id": instance.id,
+                "employee_name": instance.full_name,
+                "removed_date": timezone.now().isoformat(),
+            },
         )
     except Exception as e:
         # Silently handle if company or owner not found

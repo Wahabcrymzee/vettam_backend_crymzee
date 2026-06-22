@@ -1,5 +1,6 @@
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from api.core.models import BaseModel, CharFieldSizes
@@ -50,6 +51,22 @@ class SupportTicket(BaseModel):
         choices=Status.choices,
         default=Status.OPEN,
     )
+    assigned_to = models.ForeignKey(
+        "users.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_support_tickets",
+    )
+    resolved_by = models.ForeignKey(
+        "users.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="resolved_support_tickets",
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "support_tickets"
@@ -90,3 +107,27 @@ class Feedback(BaseModel):
 
     def __str__(self):
         return f"{self.user} | {self.rating}/5 | {self.category}"
+
+
+class TicketRemark(BaseModel):
+    """Remarks/notes added by admins when closing or updating support tickets"""
+    ticket = models.ForeignKey(
+        SupportTicket,
+        on_delete=models.CASCADE,
+        related_name="remarks",
+    )
+    admin = models.ForeignKey(
+        "users.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ticket_remarks",
+    )
+    remark = models.TextField()
+
+    class Meta:
+        db_table = "support_ticket_remarks"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.ticket.id} | {self.admin} | {self.created_at}"

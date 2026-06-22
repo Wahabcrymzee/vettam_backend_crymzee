@@ -45,16 +45,18 @@ class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
     Allows super admin to manage plan details and Paystack integration.
     """
     display_price = serializers.ReadOnlyField()
+    plan_type_display = serializers.CharField(source='get_plan_type_display', read_only=True)
+    billing_interval_display = serializers.CharField(source='get_billing_interval_display', read_only=True)
     
     class Meta:
         model = SubscriptionPlan
         fields = [
-            'id', 'name', 'plan_type', 'billing_interval',
+            'id', 'name', 'plan_type', 'plan_type_display', 'billing_interval', 'billing_interval_display',
             'description', 'features', 'max_employees', 
             'price', 'display_price', 'paystack_plan_code',
             'is_active', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'paystack_plan_code']
     
     def validate_price(self, value):
         """Validate that price is positive"""
@@ -72,7 +74,40 @@ class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
         """Validate features is a list"""
         if not isinstance(value, list):
             raise serializers.ValidationError("Features must be a list")
+        if len(value) == 0:
+            raise serializers.ValidationError("At least one feature must be added")
         return value
+    
+    def validate_name(self, value):
+        """Validate plan name is not empty"""
+        if not value or not value.strip():
+            raise serializers.ValidationError("Plan name cannot be empty")
+        return value.strip()
+    
+    def validate_description(self, value):
+        """Validate description is not empty"""
+        if not value or not value.strip():
+            raise serializers.ValidationError("Plan description cannot be empty")
+        return value.strip()
+
+    def update(self, instance, validated_data):
+        """Override update to handle changes and log them"""
+        changes = {}
+        
+        # Track what changed
+        for field, value in validated_data.items():
+            old_value = getattr(instance, field, None)
+            if old_value != value:
+                changes[field] = {
+                    'old': str(old_value),
+                    'new': str(value)
+                }
+        
+        # Store changes in context for logging
+        if hasattr(self, 'context') and 'request' in self.context:
+            self.context['changes'] = changes
+        
+        return super().update(instance, validated_data)
 
 
 class CompanySubscriptionSerializer(serializers.ModelSerializer):

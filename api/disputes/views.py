@@ -9,6 +9,7 @@ from api.core import helper
 from api.core.permission import IsAdmin
 from api.disputes.models import Dispute
 from api.notifications.models import Notification
+from api.notifications.services import notify_user
 
 
 class DisputeAdminViewSet(GenericDotsViewSet):
@@ -40,7 +41,7 @@ class DisputeAdminViewSet(GenericDotsViewSet):
         # Create DISPUTE_RESPONDED notification for employee
         employee_user = dispute.employee.user
         
-        Notification.objects.create(
+        notify_user(
             user=employee_user,
             title="Your Dispute Has Been Responded To",
             body=f"Admin has provided a response to your dispute: {dispute.subject}",
@@ -48,25 +49,23 @@ class DisputeAdminViewSet(GenericDotsViewSet):
             is_priority=True,
             ref_id=dispute.id,
             data={
-                'dispute_id': dispute.id,
-                'subject': dispute.subject,
-                'admin_response': response_text[:100],
-                'responded_by': f"{request.user.first_name} {request.user.last_name}"
-            }
+                "dispute_id": dispute.id,
+                "subject": dispute.subject,
+                "admin_response": response_text[:100],
+                "responded_by": request.user.email,
+            },
         )
-        
-        # Also notify employer
-        Notification.objects.create(
+
+        notify_user(
             user=dispute.company.owner_user,
             title="Dispute Response Sent",
             body=f"You have responded to the dispute from {dispute.employee.full_name}",
             notification_type=Notification.NotificationType.DISPUTE_RESPONDED,
-            is_priority=False,
             ref_id=dispute.id,
             data={
-                'dispute_id': dispute.id,
-                'employee_name': dispute.employee.full_name
-            }
+                "dispute_id": dispute.id,
+                "employee_name": dispute.employee.full_name,
+            },
         )
         
         return helper.SuccessResponse('Dispute response recorded')
@@ -93,34 +92,31 @@ class DisputeAdminViewSet(GenericDotsViewSet):
         # Create DISPUTE_RESOLVED notification for employee
         employee_user = dispute.employee.user
         
-        Notification.objects.create(
+        notify_user(
             user=employee_user,
             title="Your Dispute Has Been Resolved",
             body=f"Your dispute about '{dispute.subject}' has been resolved.",
             notification_type=Notification.NotificationType.DISPUTE_RESOLVED,
-            is_priority=False,
             ref_id=dispute.id,
             data={
-                'dispute_id': dispute.id,
-                'subject': dispute.subject,
-                'decision': decision,
-                'resolved_date': timezone.now().isoformat()
-            }
+                "dispute_id": dispute.id,
+                "subject": dispute.subject,
+                "decision": decision,
+                "resolved_date": timezone.now().isoformat(),
+            },
         )
-        
-        # Also notify employer
-        Notification.objects.create(
+
+        notify_user(
             user=dispute.company.owner_user,
             title="Dispute Resolved",
             body=f"Dispute from {dispute.employee.full_name} has been resolved.",
             notification_type=Notification.NotificationType.DISPUTE_RESOLVED,
-            is_priority=False,
             ref_id=dispute.id,
             data={
-                'dispute_id': dispute.id,
-                'employee_name': dispute.employee.full_name,
-                'decision': decision
-            }
+                "dispute_id": dispute.id,
+                "employee_name": dispute.employee.full_name,
+                "decision": decision,
+            },
         )
         
         return helper.SuccessResponse('Dispute resolved')
