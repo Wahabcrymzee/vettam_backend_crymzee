@@ -234,7 +234,7 @@ class SubscriptionUpgradeSerializer(serializers.Serializer):
     Serializer for subscription upgrades/downgrades.
     """
     new_plan_id = serializers.IntegerField()
-    reason = serializers.CharField(max_length=500, required=False)
+    callback_url = serializers.URLField(required=False)
     
     def validate_new_plan_id(self, value):
         """Validate new plan exists and is active"""

@@ -296,6 +296,7 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
             plan=new_plan,
             user_email=request.user.email,
             reference=reference,
+            callback_url=serializer.validated_data.get('callback_url'),
             use_plan=False  # Use one-time payment instead of Paystack plans
         )
         
