@@ -230,25 +230,54 @@ FIREBASE_CREDENTIALS_PATH = os.getenv(
     "FIREBASE_CREDENTIALS_PATH",
     os.getenv("FIREBASE_CREDENTIALS", ""),
 )
-if FIREBASE_CREDENTIALS_PATH:
+
+
+def _resolve_firebase_credentials_path():
+    """Resolve Firebase service-account JSON from env or .secrets/ fallback."""
+    if FIREBASE_CREDENTIALS_PATH:
+        path = Path(FIREBASE_CREDENTIALS_PATH)
+        if not path.is_absolute():
+            path = BASE_DIR / path
+        if path.is_file():
+            return path
+
+    secrets_dir = BASE_DIR / ".secrets"
+    if secrets_dir.is_dir():
+        firebase_candidates = sorted(secrets_dir.glob("*firebase*.json"))
+        if firebase_candidates:
+            return firebase_candidates[0]
+        json_candidates = sorted(secrets_dir.glob("*.json"))
+        if json_candidates:
+            return json_candidates[0]
+
+    return None
+
+
+FIREBASE_CREDENTIALS_RESOLVED_PATH = _resolve_firebase_credentials_path()
+
+if FIREBASE_CREDENTIALS_RESOLVED_PATH or os.getenv("FIREBASE_CREDENTIALS_JSON"):
+    import json
     import logging
 
     import firebase_admin
     from firebase_admin import credentials as fb_credentials
 
-    _fcm_credentials_path = Path(FIREBASE_CREDENTIALS_PATH)
-    if not _fcm_credentials_path.is_absolute():
-        _fcm_credentials_path = BASE_DIR / _fcm_credentials_path
-
-    if _fcm_credentials_path.exists():
-        if not firebase_admin._apps:
+    if not firebase_admin._apps:
+        if os.getenv("FIREBASE_CREDENTIALS_JSON"):
             firebase_admin.initialize_app(
-                fb_credentials.Certificate(str(_fcm_credentials_path))
+                fb_credentials.Certificate(json.loads(os.environ["FIREBASE_CREDENTIALS_JSON"]))
             )
-    else:
-        logging.getLogger(__name__).warning(
-            "Firebase credentials file not found at %s", _fcm_credentials_path
-        )
+        else:
+            firebase_admin.initialize_app(
+                fb_credentials.Certificate(str(FIREBASE_CREDENTIALS_RESOLVED_PATH))
+            )
+elif FIREBASE_CREDENTIALS_PATH:
+    import logging
+
+    logging.getLogger(__name__).warning(
+        "Firebase credentials file not found at configured path: %s",
+        FIREBASE_CREDENTIALS_PATH,
+    )
 
 FCM_DJANGO_SETTINGS = {
     "DEFAULT_FIREBASE_APP": None,

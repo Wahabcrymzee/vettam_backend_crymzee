@@ -117,11 +117,15 @@ class Command(BaseCommand):
             self.stdout.write("User notifications: enabled")
 
     def _firebase_credentials_path(self):
-        cred_path = settings.FIREBASE_CREDENTIALS_PATH
-        path = Path(cred_path)
-        if not path.is_absolute():
-            path = settings.BASE_DIR / path
-        return path
+        resolved = getattr(settings, "FIREBASE_CREDENTIALS_RESOLVED_PATH", None)
+        if resolved:
+            return Path(resolved)
+        if settings.FIREBASE_CREDENTIALS_PATH:
+            path = Path(settings.FIREBASE_CREDENTIALS_PATH)
+            if not path.is_absolute():
+                path = settings.BASE_DIR / path
+            return path
+        return settings.BASE_DIR / ".secrets"
 
     def _test_push(self, user, notification):
         self.stdout.write(self.style.MIGRATE_HEADING("=== FCM push test ==="))
@@ -137,7 +141,8 @@ class Command(BaseCommand):
             self.stdout.write(
                 self.style.ERROR(
                     "FAIL: Firebase Admin SDK is not initialized. "
-                    f"Check FIREBASE_CREDENTIALS_PATH ({cred_path})."
+                    f"Place a service-account JSON in {settings.BASE_DIR / '.secrets'} "
+                    "or set FIREBASE_CREDENTIALS_PATH / FIREBASE_CREDENTIALS_JSON, then restart web."
                 )
             )
             return
