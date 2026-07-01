@@ -347,6 +347,7 @@ from celery.schedules import crontab
 REVIEW_DUE_HOUR = int(os.getenv('REVIEW_DUE_HOUR', '9'))
 REVIEW_OVERDUE_INTERVAL = int(os.getenv('REVIEW_OVERDUE_INTERVAL', '2'))
 SUBSCRIPTION_EXPIRING_HOUR = int(os.getenv('SUBSCRIPTION_EXPIRING_HOUR', '8'))
+PENDING_DOWNGRADE_HOUR = int(os.getenv('PENDING_DOWNGRADE_HOUR', '1'))
 
 CELERY_BEAT_SCHEDULE = {
     'check-reviews-due': {
@@ -360,5 +361,9 @@ CELERY_BEAT_SCHEDULE = {
     'check-subscriptions-expiring': {
         'task': 'api.notifications.tasks.check_subscriptions_expiring',
         'schedule': crontab(hour=SUBSCRIPTION_EXPIRING_HOUR, minute=0),
+    },
+    'process-pending-downgrades': {
+        'task': 'api.subscriptions.tasks.process_pending_downgrades_task',
+        'schedule': crontab(hour=PENDING_DOWNGRADE_HOUR, minute=0),
     },
 }

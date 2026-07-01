@@ -8,6 +8,7 @@ from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from api.companies.models import Company, CompanyBankDetail
+from api.subscriptions.models import SubscriptionPlan, CompanySubscription
 from api.core.otp_helper import OTPtypes, get_random_otp
 from api.core.sendmail import send_confirmation_code
 from api.core.utils import DotsValidationError
@@ -437,6 +438,23 @@ class EmployerRegistrationSerializer(serializers.ModelSerializer):
             account_number=account_number,
             account_type=account_type,
         )
+        
+        # Automatically assign Free subscription plan to new employers
+        try:
+            free_plan = SubscriptionPlan.objects.get(
+                plan_type=SubscriptionPlan.PlanType.FREE,
+                is_active=True
+            )
+            CompanySubscription.objects.create(
+                company=company,
+                plan=free_plan,
+                status=CompanySubscription.SubscriptionStatus.ACTIVE,
+                start_date=timezone.now(),
+            )
+        except SubscriptionPlan.DoesNotExist:
+            # Log warning but don't fail registration if Free plan doesn't exist
+            pass
+            
         return company
 
 

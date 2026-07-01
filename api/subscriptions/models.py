@@ -130,6 +130,21 @@ class CompanySubscription(BaseModel):
     # Employee usage tracking
     current_employee_count = models.PositiveIntegerField(default=0)
     
+    # Pending downgrade tracking
+    pending_downgrade_plan = models.ForeignKey(
+        SubscriptionPlan,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pending_downgrades",
+        help_text="Plan to downgrade to at end of billing period"
+    )
+    scheduled_downgrade_date = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Date when pending downgrade should be applied"
+    )
+    
     # Metadata
     metadata = models.JSONField(default=dict, blank=True)
     
@@ -155,6 +170,33 @@ class CompanySubscription(BaseModel):
         if not self.plan:
             return False
         return self.current_employee_count > self.plan.max_employees
+    
+    def has_pending_downgrade(self):
+        """Check if subscription has a pending downgrade scheduled"""
+        return bool(self.pending_downgrade_plan and self.scheduled_downgrade_date)
+    
+    def schedule_downgrade(self, target_plan, downgrade_date):
+        """Schedule a downgrade to be applied at the specified date"""
+        self.pending_downgrade_plan = target_plan
+        self.scheduled_downgrade_date = downgrade_date
+        self.save(update_fields=['pending_downgrade_plan', 'scheduled_downgrade_date'])
+    
+    def apply_scheduled_downgrade(self):
+        """Apply the pending downgrade and clear scheduling fields"""
+        if self.has_pending_downgrade():
+            old_plan = self.plan
+            self.plan = self.pending_downgrade_plan
+            self.pending_downgrade_plan = None
+            self.scheduled_downgrade_date = None
+            self.save(update_fields=['plan', 'pending_downgrade_plan', 'scheduled_downgrade_date'])
+            return old_plan
+        return None
+    
+    def cancel_scheduled_downgrade(self):
+        """Cancel any pending downgrade"""
+        self.pending_downgrade_plan = None
+        self.scheduled_downgrade_date = None
+        self.save(update_fields=['pending_downgrade_plan', 'scheduled_downgrade_date'])
 
 
 class PaymentTransaction(BaseModel):
@@ -175,6 +217,7 @@ class PaymentTransaction(BaseModel):
         RENEWAL = "renewal", _("Renewal")
         UPGRADE = "upgrade", _("Upgrade")
         DOWNGRADE = "downgrade", _("Downgrade")
+        SCHEDULED_DOWNGRADE = "scheduled_downgrade", _("Scheduled Downgrade")
     
     # Transaction identification
     reference = models.CharField(

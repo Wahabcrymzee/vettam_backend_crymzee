@@ -432,11 +432,6 @@ class EmployerDisputeListViewSet(ListModelMixin, GenericDotsViewSet):
             .select_related("sender")
             .order_by("created_at")
         )
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = EmployeeDisputeMessageSerializer(page, many=True, context={"request": request})
-            return helper.SuccessResponse(self.paginator.get_paginated_response(serializer.data, json=True))
-
         serializer = EmployeeDisputeMessageSerializer(queryset, many=True, context={"request": request})
         return helper.SuccessResponse({"data": serializer.data})
 

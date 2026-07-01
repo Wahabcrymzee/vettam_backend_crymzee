@@ -53,6 +53,9 @@ urlpatterns = [
     path('employer/subscription/cancel/', CompanySubscriptionViewSet.as_view({
         'post': 'cancel'
     }), name='employer-cancel-subscription'),
+    path('employer/subscription/cancel-downgrade/', CompanySubscriptionViewSet.as_view({
+        'post': 'cancel_downgrade'
+    }), name='employer-cancel-downgrade'),
     path('employer/payments/initialize/', PaymentViewSet.as_view({
         'post': 'initialize'
     }), name='employer-initialize-payment'),

@@ -121,6 +121,8 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
     is_active = serializers.ReadOnlyField()
     days_until_renewal = serializers.SerializerMethodField()
     employee_usage = serializers.SerializerMethodField()
+    pending_downgrade = serializers.SerializerMethodField()
+    has_pending_downgrade = serializers.ReadOnlyField()
     
     class Meta:
         model = CompanySubscription
@@ -128,7 +130,7 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
             'id', 'company_name', 'plan', 'status', 'status_display',
             'is_active', 'start_date', 'end_date', 'next_payment_date',
             'current_employee_count', 'days_until_renewal', 'employee_usage',
-            'created_at', 'updated_at'
+            'pending_downgrade', 'has_pending_downgrade', 'created_at', 'updated_at'
         ]
         read_only_fields = [
             'id', 'company_name', 'plan', 'status', 'is_active',
@@ -161,6 +163,24 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
             'percentage': round((obj.current_employee_count / obj.plan.max_employees) * 100, 1),
             'remaining': obj.plan.max_employees - obj.current_employee_count,
             'over_limit': obj.is_over_employee_limit()
+        }
+    
+    def get_pending_downgrade(self, obj):
+        """Get pending downgrade information"""
+        if not obj.has_pending_downgrade():
+            return None
+        
+        from django.utils import timezone
+        
+        days_until_downgrade = None
+        if obj.scheduled_downgrade_date:
+            delta = obj.scheduled_downgrade_date - timezone.now()
+            days_until_downgrade = max(0, delta.days)
+        
+        return {
+            'target_plan': SubscriptionPlanSerializer(obj.pending_downgrade_plan).data,
+            'scheduled_date': obj.scheduled_downgrade_date,
+            'days_until_downgrade': days_until_downgrade
         }
 
 

@@ -267,52 +267,128 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
             is_active=True
         )
         
-        # Check if company can afford the new plan and employee limits
+        # Determine if this is an upgrade or downgrade
+        current_plan = subscription.plan
+
+        # Enforce employee-limit rule when moving to a smaller plan.
+        # The company must first reduce its employee count to fit the target plan.
         if new_plan.max_employees < subscription.current_employee_count:
+            employees_to_remove = subscription.current_employee_count - new_plan.max_employees
             return Response({
-                'error': f'Cannot downgrade to a plan with {new_plan.max_employees} employee limit. '
-                        f'Your company currently has {subscription.current_employee_count} employees.'
+                'error': 'employee_limit_exceeded',
+                'message': (
+                    f'You currently have {subscription.current_employee_count} employees, but the '
+                    f'{new_plan.name} plan allows a maximum of {new_plan.max_employees}. '
+                    f'To downgrade to {new_plan.name}, please remove at least {employees_to_remove} '
+                    f'employee(s) so your team fits within the new plan limit, then try again.'
+                ),
+                'current_employee_count': subscription.current_employee_count,
+                'target_plan': new_plan.name,
+                'target_plan_max_employees': new_plan.max_employees,
+                'employees_to_remove': employees_to_remove
             }, status=status.HTTP_400_BAD_REQUEST)
+
+        is_upgrade = new_plan.price > current_plan.price
+        is_downgrade = new_plan.price <= current_plan.price
         
-        # Initialize payment for the new plan
-        paystack_service = PaystackService()
-        reference = f"UPGRADE-{subscription.company.id}-{uuid.uuid4().hex[:12].upper()}"
-        
-        # Create transaction record
-        with transaction.atomic():
-            payment_transaction = PaymentTransaction.objects.create(
-                reference=reference,
+        if is_upgrade:
+            # Handle upgrade: immediate payment required
+            paystack_service = PaystackService()
+            reference = f"UPGRADE-{subscription.company.id}-{uuid.uuid4().hex[:12].upper()}"
+            
+            # Create transaction record
+            with transaction.atomic():
+                payment_transaction = PaymentTransaction.objects.create(
+                    reference=reference,
+                    company=subscription.company,
+                    subscription=subscription,
+                    plan=new_plan,
+                    amount=new_plan.price,
+                    transaction_type=PaymentTransaction.TransactionType.UPGRADE,
+                    initiated_by=request.user
+                )
+            
+            # Initialize payment with Paystack (one-time payment)
+            payment_response = paystack_service.initialize_subscription_payment(
                 company=subscription.company,
-                subscription=subscription,
                 plan=new_plan,
-                amount=new_plan.price,
-                transaction_type=PaymentTransaction.TransactionType.UPGRADE if new_plan.price > subscription.plan.price else PaymentTransaction.TransactionType.DOWNGRADE,
-                initiated_by=request.user
+                user_email=request.user.email,
+                reference=reference,
+                callback_url=serializer.validated_data.get('callback_url'),
+                use_plan=False  # Use one-time payment instead of Paystack plans
             )
-        
-        # Initialize payment with Paystack (one-time payment)
-        payment_response = paystack_service.initialize_subscription_payment(
-            company=subscription.company,
-            plan=new_plan,
-            user_email=request.user.email,
-            reference=reference,
-            callback_url=serializer.validated_data.get('callback_url'),
-            use_plan=False  # Use one-time payment instead of Paystack plans
-        )
-        
-        if not payment_response.get('status'):
-            payment_transaction.status = PaymentTransaction.TransactionStatus.FAILED
-            payment_transaction.save()
+            
+            if not payment_response.get('status'):
+                payment_transaction.status = PaymentTransaction.TransactionStatus.FAILED
+                payment_transaction.save()
+                return Response({
+                    'error': 'Payment initialization failed. Please try again.'
+                }, status=status.HTTP_502_BAD_GATEWAY)
+            
             return Response({
-                'error': 'Payment initialization failed. Please try again.'
-            }, status=status.HTTP_502_BAD_GATEWAY)
-        
-        return Response({
-            'access_code': payment_response['data']['access_code'],
-            'authorization_url': payment_response['data']['authorization_url'],
-            'reference': reference,
-            'message': f'Payment initialized for {new_plan.name}'
-        })
+                'access_code': payment_response['data']['access_code'],
+                'authorization_url': payment_response['data']['authorization_url'],
+                'reference': reference,
+                'message': f'Payment initialized for {new_plan.name}'
+            })
+            
+        elif is_downgrade:
+            # Handle downgrade: schedule for end of billing period
+            
+            # Calculate downgrade date (end of current billing period)
+            if subscription.next_payment_date:
+                scheduled_date = subscription.next_payment_date
+            else:
+                # If no next payment date, calculate based on current plan's billing interval
+                from datetime import timedelta
+                if current_plan.billing_interval == SubscriptionPlan.BillingInterval.MONTHLY:
+                    scheduled_date = timezone.now() + timedelta(days=30)
+                elif current_plan.billing_interval == SubscriptionPlan.BillingInterval.SEMI_ANNUAL:
+                    scheduled_date = timezone.now() + timedelta(days=180)
+                elif current_plan.billing_interval == SubscriptionPlan.BillingInterval.ANNUAL:
+                    scheduled_date = timezone.now() + timedelta(days=365)
+                else:
+                    scheduled_date = timezone.now() + timedelta(days=30)  # default to monthly
+            
+            # Cancel any existing scheduled downgrade
+            if subscription.has_pending_downgrade():
+                subscription.cancel_scheduled_downgrade()
+            
+            # Schedule the new downgrade
+            with transaction.atomic():
+                subscription.schedule_downgrade(new_plan, scheduled_date)
+                
+                # Create transaction record for scheduled downgrade
+                reference = f"SCHEDULED-DOWNGRADE-{subscription.company.id}-{uuid.uuid4().hex[:12].upper()}"
+                PaymentTransaction.objects.create(
+                    reference=reference,
+                    company=subscription.company,
+                    subscription=subscription,
+                    plan=new_plan,
+                    amount=new_plan.price,
+                    transaction_type=PaymentTransaction.TransactionType.SCHEDULED_DOWNGRADE,
+                    status=PaymentTransaction.TransactionStatus.SUCCESS,  # No payment needed
+                    initiated_by=request.user
+                )
+                
+                # Record history
+                from api.subscriptions.models import SubscriptionHistory
+                SubscriptionHistory.objects.create(
+                    subscription=subscription,
+                    change_type=SubscriptionHistory.ChangeType.DOWNGRADED,
+                    previous_plan=current_plan,
+                    new_plan=new_plan,
+                    changed_by=request.user,
+                    reason=f'Downgrade to {new_plan.name} scheduled for {scheduled_date.strftime("%B %d, %Y")}'
+                )
+            
+            return Response({
+                'message': f'Downgrade to {new_plan.name} has been scheduled for {scheduled_date.strftime("%B %d, %Y")}. '
+                          f'Your current plan ({current_plan.name}) will remain active until then.',
+                'scheduled_date': scheduled_date.isoformat(),
+                'current_plan': current_plan.name,
+                'target_plan': new_plan.name
+            })
 
     @action(detail=False, methods=['post'], permission_classes=[IsEmployer])
     def cancel(self, request, pk=None):
@@ -376,6 +452,55 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
             )
         
         return Response({'message': 'Subscription cancelled successfully'})
+
+    @action(detail=False, methods=['post'], permission_classes=[IsEmployer])
+    def cancel_downgrade(self, request):
+        """
+        Cancel a pending downgrade.
+        """
+        # Get company from the owner_user relationship
+        try:
+            company = request.user.companies.first()
+            if not company:
+                return Response({
+                    'error': 'No company found for this user'
+                }, status=status.HTTP_404_NOT_FOUND)
+        except AttributeError:
+            return Response({
+                'error': 'User is not an employer'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            subscription = company.subscription
+        except CompanySubscription.DoesNotExist:
+            return Response({
+                'error': 'No active subscription found'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        if not subscription.has_pending_downgrade():
+            return Response({
+                'error': 'No pending downgrade to cancel'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Cancel the scheduled downgrade
+        target_plan = subscription.pending_downgrade_plan
+        with transaction.atomic():
+            subscription.cancel_scheduled_downgrade()
+            
+            # Record history
+            SubscriptionHistory.objects.create(
+                subscription=subscription,
+                change_type=SubscriptionHistory.ChangeType.REACTIVATED,
+                previous_plan=subscription.plan,
+                new_plan=subscription.plan,
+                changed_by=request.user,
+                reason=f'Cancelled scheduled downgrade to {target_plan.name}'
+            )
+        
+        return Response({
+            'message': f'Scheduled downgrade to {target_plan.name} has been cancelled successfully. '
+                      f'Your current plan ({subscription.plan.name}) will continue as normal.'
+        })
 
 
 class PaymentViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet):
@@ -544,6 +669,10 @@ class PaymentViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet):
                 subscription.plan = payment_transaction.plan
                 subscription.status = CompanySubscription.SubscriptionStatus.ACTIVE
                 subscription.start_date = timezone.now()
+                
+                # Cancel any pending downgrade since user has upgraded/changed plan
+                if subscription.has_pending_downgrade():
+                    subscription.cancel_scheduled_downgrade()
                 
                 # Record history
                 change_type = SubscriptionHistory.ChangeType.UPGRADED if payment_transaction.transaction_type == PaymentTransaction.TransactionType.UPGRADE else SubscriptionHistory.ChangeType.CREATED
@@ -719,6 +848,12 @@ class PaystackWebhookViewSet(viewsets.ViewSet):
                 subscription.plan = plan
                 subscription.status = CompanySubscription.SubscriptionStatus.ACTIVE
                 subscription.start_date = timezone.now()
+                
+                # Cancel any pending downgrade since user has upgraded/changed plan
+                if subscription.has_pending_downgrade():
+                    subscription.cancel_scheduled_downgrade()
+                    logger.info(f"[WEBHOOK] [SUCCESS] Cancelled pending downgrade")
+                
                 subscription.save()
                 logger.info(f"[WEBHOOK] [SUCCESS] Updated EXISTING subscription: {subscription.id}")
                 logger.info(f"[WEBHOOK]   Old plan: {old_plan.name if old_plan else 'None'}")
