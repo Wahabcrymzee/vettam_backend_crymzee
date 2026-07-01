@@ -81,7 +81,7 @@ class NotificationAdmin(admin.ModelAdmin):
             return
 
         device_count = FCMDevice.objects.filter(user=obj.user, active=True).count()
-        notify_user(
+        notification = notify_user(
             user=obj.user,
             title=obj.title,
             body=obj.body,
@@ -92,17 +92,25 @@ class NotificationAdmin(admin.ModelAdmin):
             send_push=True,
         )
 
+        if notification is None:
+            messages.error(
+                request,
+                f"No notification was created for {obj.user.email}. "
+                "Notifications are disabled for this user (is_notification_enabled=False).",
+            )
+            return
+
         if device_count:
             messages.success(
                 request,
-                f"Notification sent to {obj.user.email} "
+                f"Notification #{notification.id} created and push sent to {obj.user.email} "
                 f"({device_count} active device(s)).",
             )
         else:
             messages.warning(
                 request,
-                f"In-app notification saved for {obj.user.email}, "
-                "but no active FCM device is registered for this user.",
+                f"Notification #{notification.id} saved in-app for {obj.user.email}, "
+                "but no active FCM device is registered — push was not delivered.",
             )
 
     @admin.action(description="Resend push to user's registered devices")
