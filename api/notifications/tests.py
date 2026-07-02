@@ -21,6 +21,7 @@ from api.notifications.services import (
     get_unread_notification_count,
 )
 from api.notifications.tasks import check_subscriptions_expiring
+from api.support.models import SupportTicket
 
 User = get_user_model()
 
@@ -143,20 +144,34 @@ class NotificationAPITests(TestCase):
             body="Not visible",
             send_push=False,
         )
+        notify_user(
+            user=self.user,
+            title="Review done",
+            body="Completed review notification",
+            notification_type=Notification.NotificationType.REVIEW_COMPLETED,
+            send_push=False,
+        )
+        SupportTicket.objects.create(
+            user=self.user,
+            subject="Need help",
+            category=SupportTicket.Category.NOTIFICATIONS,
+            priority=SupportTicket.Priority.MEDIUM,
+            description="Notification issue",
+        )
 
     def test_list_returns_only_current_user_notifications(self):
         response = self.client.get("/api/notifications/")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         results = response.data["data"]
-        self.assertEqual(len(results), 1)
-        self.assertEqual(results[0]["title"], "API Test")
+        self.assertEqual(len(results), 2)
+        self.assertEqual({item["title"] for item in results}, {"API Test", "Review done"})
 
     def test_unread_count_endpoint(self):
         response = self.client.get("/api/notifications/unread_count/")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.json()["data"]["unread_count"], 1)
+        self.assertEqual(response.json()["data"]["unread_count"], 2)
 
     def test_mark_as_read(self):
         response = self.client.post(f"/api/notifications/{self.notification.id}/mark_as_read/")
@@ -178,8 +193,10 @@ class NotificationAPITests(TestCase):
         response = self.client.get("/api/notifications/stats/")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["total"], 1)
-        self.assertEqual(response.data["unread_count"], 1)
+        self.assertEqual(response.data["total"], 2)
+        self.assertEqual(response.data["unread_count"], 2)
+        self.assertEqual(response.data["completed"], 1)
+        self.assertEqual(response.data["support_tickets"], 1)
 
 
 class NotificationAdminTests(TestCase):

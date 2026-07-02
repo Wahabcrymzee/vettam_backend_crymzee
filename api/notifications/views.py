@@ -9,6 +9,7 @@ from api.core import helper
 from .models import Notification
 from .serializers import NotificationSerializer, NotificationStatsSerializer
 from api.notifications.services import send_badge_clear_notification
+from api.support.models import SupportTicket
 
 
 class UserNotificationViewSets(GenericDotsViewSet, ListModelMixin):
@@ -116,6 +117,10 @@ class UserNotificationViewSets(GenericDotsViewSet, ListModelMixin):
             'reviews_overdue': queryset.filter(
                 notification_type=Notification.NotificationType.REVIEW_OVERDUE
             ).count(),
+            'completed': queryset.filter(
+                notification_type=Notification.NotificationType.REVIEW_COMPLETED
+            ).count(),
+            'support_tickets': SupportTicket.objects.filter(user=request.user).count(),
             'subscription_warnings': queryset.filter(
                 notification_type__in=[
                     Notification.NotificationType.SUBSCRIPTION_EXPIRING,

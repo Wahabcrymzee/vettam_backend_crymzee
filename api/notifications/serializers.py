@@ -23,5 +23,7 @@ class NotificationStatsSerializer(serializers.Serializer):
     disputes = serializers.IntegerField()
     reviews_due = serializers.IntegerField()
     reviews_overdue = serializers.IntegerField()
+    completed = serializers.IntegerField()
+    support_tickets = serializers.IntegerField()
     subscription_warnings = serializers.IntegerField()
     priority_notifications = serializers.IntegerField()
