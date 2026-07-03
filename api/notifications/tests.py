@@ -22,6 +22,8 @@ from api.notifications.services import (
 )
 from api.notifications.tasks import check_subscriptions_expiring
 from api.support.models import SupportTicket
+from api.companies.models import Company
+from api.employees.models import EmployeeProfile
 
 User = get_user_model()
 
@@ -166,6 +168,52 @@ class NotificationAPITests(TestCase):
         results = response.data["data"]
         self.assertEqual(len(results), 2)
         self.assertEqual({item["title"] for item in results}, {"API Test", "Review done"})
+        for item in results:
+            self.assertIn("first_name", item)
+            self.assertIn("last_name", item)
+            self.assertIn("industry", item)
+            self.assertIn("designation", item)
+
+    def test_list_includes_employee_details_when_available(self):
+        company = Company.objects.create(
+            owner_user=self.user,
+            company_name="Test Co",
+            registration_number="REG12345",
+            business_email="company@test.com",
+        )
+        employee_user = User.objects.create_user(
+            username="employee@test.com_employee",
+            email="employee@test.com",
+            password="password123",
+            role=User.Role.EMPLOYEE,
+        )
+        employee = EmployeeProfile.objects.create(
+            user=employee_user,
+            first_name="Jane",
+            last_name="Doe",
+            nin_number="NIN12345678",
+            industry="Technology",
+            designation="Software Engineer",
+        )
+        notify_user(
+            user=self.user,
+            title="Review Due",
+            body="Performance review due",
+            notification_type=Notification.NotificationType.REVIEW_DUE,
+            ref_id=99,
+            data={"employee_id": employee.id, "record_id": 99},
+            send_push=False,
+        )
+
+        response = self.client.get("/api/notifications/")
+        review_notification = next(
+            item for item in response.data["data"] if item["title"] == "Review Due"
+        )
+
+        self.assertEqual(review_notification["first_name"], "Jane")
+        self.assertEqual(review_notification["last_name"], "Doe")
+        self.assertEqual(review_notification["industry"], "Technology")
+        self.assertEqual(review_notification["designation"], "Software Engineer")
 
     def test_unread_count_endpoint(self):
         response = self.client.get("/api/notifications/unread_count/")
@@ -197,6 +245,43 @@ class NotificationAPITests(TestCase):
         self.assertEqual(response.data["unread_count"], 2)
         self.assertEqual(response.data["completed"], 1)
         self.assertEqual(response.data["support_tickets"], 1)
+
+    def test_stats_groups_notification_types_by_category(self):
+        notify_user(
+            user=self.user,
+            title="Dispute raised",
+            body="A dispute was raised",
+            notification_type=Notification.NotificationType.DISPUTE_RAISED,
+            send_push=False,
+        )
+        notify_user(
+            user=self.user,
+            title="Dispute responded",
+            body="A dispute was responded to",
+            notification_type=Notification.NotificationType.DISPUTE_RESPONDED,
+            send_push=False,
+        )
+        notify_user(
+            user=self.user,
+            title="Review pending",
+            body="A review is pending",
+            notification_type=Notification.NotificationType.REVIEW_PENDING,
+            send_push=False,
+        )
+        notify_user(
+            user=self.user,
+            title="Subscription upgraded",
+            body="Your plan was upgraded",
+            notification_type=Notification.NotificationType.SUBSCRIPTION_UPGRADED,
+            send_push=False,
+        )
+
+        response = self.client.get("/api/notifications/stats/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["disputes"], 2)
+        self.assertEqual(response.data["reviews_due"], 1)
+        self.assertEqual(response.data["subscription_warnings"], 1)
 
 
 class NotificationAdminTests(TestCase):

@@ -35,6 +35,25 @@ class Notification(models.Model):
         # Admin actions
         ADMIN_ACTION = "admin_action", "Admin Action"
         SYSTEM = "system", "System Notification"
+
+    DISPUTE_STAT_TYPES = (
+        NotificationType.DISPUTE_RAISED,
+        NotificationType.DISPUTE_RESPONDED,
+        NotificationType.DISPUTE_RESOLVED,
+    )
+    REVIEW_DUE_STAT_TYPES = (
+        NotificationType.REVIEW_DUE,
+        NotificationType.REVIEW_PENDING,
+    )
+    REVIEW_OVERDUE_STAT_TYPES = (NotificationType.REVIEW_OVERDUE,)
+    REVIEW_COMPLETED_STAT_TYPES = (NotificationType.REVIEW_COMPLETED,)
+    SUBSCRIPTION_WARNING_STAT_TYPES = (
+        NotificationType.SUBSCRIPTION_EXPIRING,
+        NotificationType.SUBSCRIPTION_EXPIRED,
+        NotificationType.SUBSCRIPTION_UPGRADED,
+        NotificationType.SUBSCRIPTION_DOWNGRADED,
+        NotificationType.SUBSCRIPTION_CANCELLED,
+    )
     
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
     
