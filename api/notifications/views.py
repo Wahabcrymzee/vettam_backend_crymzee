@@ -6,6 +6,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 
 from api.core.mixin import GenericDotsViewSet, ListModelMixin
 from api.core import helper
+from .filters import NotificationFilterSet
 from .models import Notification
 from .serializers import NotificationSerializer, NotificationStatsSerializer
 from api.notifications.services import send_badge_clear_notification
@@ -18,7 +19,8 @@ class UserNotificationViewSets(GenericDotsViewSet, ListModelMixin):
     
     Query Parameters:
     - is_read: true/false (filter by read status)
-    - notification_type: dispute_raised, review_due, subscription_expiring, etc.
+    - notification_type: single type (dispute_raised, review_due, etc.)
+    - notification_type__in: comma-separated types (dispute_raised,dispute_responded,dispute_resolved)
     - is_priority: true/false (filter by priority)
     - search: search in title and body
     - ordering: -created_at (default), created_at, -updated_at
@@ -26,6 +28,7 @@ class UserNotificationViewSets(GenericDotsViewSet, ListModelMixin):
     Examples:
     - GET /api/notifications/?is_read=false (unread only)
     - GET /api/notifications/?notification_type=review_overdue (reviews overdue)
+    - GET /api/notifications/?notification_type__in=dispute_raised,dispute_responded,dispute_resolved
     - GET /api/notifications/?is_read=false&notification_type=dispute_raised (unread disputes)
     - GET /api/notifications/?is_priority=true (priority only)
     - GET /api/notifications/?search=dispute (search)
@@ -34,7 +37,7 @@ class UserNotificationViewSets(GenericDotsViewSet, ListModelMixin):
     queryset = Notification.objects.all()
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['is_read', 'notification_type', 'is_priority']
+    filterset_class = NotificationFilterSet
     search_fields = ['title', 'body']
     ordering_fields = ['created_at', 'updated_at']
     ordering = ['-created_at']

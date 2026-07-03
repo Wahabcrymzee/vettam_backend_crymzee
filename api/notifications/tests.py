@@ -224,6 +224,46 @@ class NotificationAPITests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.json()["data"]["unread_count"], 2)
 
+    def test_list_filters_by_notification_type_in(self):
+        notify_user(
+            user=self.user,
+            title="Dispute raised",
+            body="Dispute body",
+            notification_type=Notification.NotificationType.DISPUTE_RAISED,
+            send_push=False,
+        )
+        notify_user(
+            user=self.user,
+            title="Dispute resolved",
+            body="Resolved body",
+            notification_type=Notification.NotificationType.DISPUTE_RESOLVED,
+            send_push=False,
+        )
+
+        response = self.client.get(
+            "/api/notifications/",
+            {
+                "notification_type__in": (
+                    "dispute_raised,dispute_responded,dispute_resolved"
+                )
+            },
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data["data"]
+        returned_types = {item["notification_type"] for item in results}
+        self.assertTrue(returned_types.issubset(
+            {
+                Notification.NotificationType.DISPUTE_RAISED,
+                Notification.NotificationType.DISPUTE_RESPONDED,
+                Notification.NotificationType.DISPUTE_RESOLVED,
+            }
+        ))
+        self.assertIn(Notification.NotificationType.DISPUTE_RAISED, returned_types)
+        self.assertIn(Notification.NotificationType.DISPUTE_RESOLVED, returned_types)
+        self.assertNotIn(Notification.NotificationType.REVIEW_COMPLETED, returned_types)
+        self.assertNotIn(Notification.NotificationType.REVIEW_DUE, returned_types)
+
     def test_mark_as_read(self):
         response = self.client.post(f"/api/notifications/{self.notification.id}/mark_as_read/")
 
