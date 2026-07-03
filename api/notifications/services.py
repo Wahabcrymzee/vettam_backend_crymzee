@@ -4,6 +4,7 @@ from firebase_admin import messaging
 from fcm_django.models import FCMDevice
 
 from api.notifications.models import Notification
+from api.notifications.employee_context import enrich_notification_data
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +82,11 @@ def notify_user(
         logger.debug("Notifications disabled for user %s", user.id)
         return None
 
-    notification_data = data or {}
+    notification_data = enrich_notification_data(
+        notification_type,
+        ref_id=ref_id,
+        data=data,
+    )
     notification = Notification.objects.create(
         user=user,
         title=title,

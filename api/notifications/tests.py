@@ -24,6 +24,9 @@ from api.notifications.tasks import check_subscriptions_expiring
 from api.support.models import SupportTicket
 from api.companies.models import Company
 from api.employees.models import EmployeeProfile
+from api.employment.models import EmploymentRecord
+from api.disputes.models import Dispute
+from api.reviews.models import PerformanceReview
 
 User = get_user_model()
 
@@ -243,7 +246,8 @@ class NotificationAPITests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["total"], 2)
         self.assertEqual(response.data["unread_count"], 2)
-        self.assertEqual(response.data["completed"], 1)
+        self.assertEqual(response.data["completed"]["review_completed"], 1)
+        self.assertEqual(response.data["completed"]["total"], 1)
         self.assertEqual(response.data["support_tickets"], 1)
 
     def test_stats_groups_notification_types_by_category(self):
@@ -279,9 +283,146 @@ class NotificationAPITests(TestCase):
         response = self.client.get("/api/notifications/stats/")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data["disputes"], 2)
-        self.assertEqual(response.data["reviews_due"], 1)
-        self.assertEqual(response.data["subscription_warnings"], 1)
+        self.assertEqual(response.data["disputes"]["dispute_raised"], 1)
+        self.assertEqual(response.data["disputes"]["dispute_responded"], 1)
+        self.assertEqual(response.data["disputes"]["dispute_resolved"], 0)
+        self.assertEqual(response.data["disputes"]["total"], 2)
+        self.assertEqual(response.data["reviews_due"]["review_pending"], 1)
+        self.assertEqual(response.data["reviews_due"]["total"], 1)
+        self.assertEqual(response.data["subscription_warnings"]["subscription_upgraded"], 1)
+        self.assertEqual(response.data["subscription_warnings"]["total"], 1)
+
+
+class NotificationEmployeeFieldsTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.employer = User.objects.create_user(
+            username="employer_fields@example.com_employer",
+            email="employer_fields@example.com",
+            password="password123",
+            role=User.Role.EMPLOYER,
+        )
+        self.company = Company.objects.create(
+            owner_user=self.employer,
+            company_name="Fields Test Co",
+            registration_number="FIELDS123",
+            business_email="fields-co@example.com",
+        )
+        self.employee_user = User.objects.create_user(
+            username="employee_fields@example.com_employee",
+            email="employee_fields@example.com",
+            password="password123",
+            role=User.Role.EMPLOYEE,
+        )
+        self.employee = EmployeeProfile.objects.create(
+            user=self.employee_user,
+            first_name="Alice",
+            last_name="Johnson",
+            nin_number="NINFIELDS01",
+            industry="Finance",
+            designation="Analyst",
+        )
+        self.employment_record = EmploymentRecord.objects.create(
+            employee=self.employee,
+            company=self.company,
+            designation="Senior Analyst",
+            start_date="2024-01-01",
+        )
+        self.review = PerformanceReview.objects.create(
+            employee=self.employee,
+            company=self.company,
+            employment_record=self.employment_record,
+            title="Q1 Review",
+            feedback_text="Strong performance",
+            rating=4,
+            reviewer=self.employer,
+        )
+        self.dispute = Dispute.objects.create(
+            employee=self.employee,
+            company=self.company,
+            review=self.review,
+            dispute_type=Dispute.DisputeType.REVIEW,
+            title="Pay mismatch",
+            reason="Salary does not match records",
+        )
+        self.client.force_authenticate(user=self.employer)
+
+    def _get_notification_item(self, title):
+        response = self.client.get("/api/notifications/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return next(item for item in response.data["data"] if item["title"] == title)
+
+    def test_review_notification_resolves_employee_from_record_id(self):
+        notify_user(
+            user=self.employer,
+            title="Review Due",
+            body="Review due soon",
+            notification_type=Notification.NotificationType.REVIEW_DUE,
+            ref_id=self.employment_record.id,
+            data={"record_id": self.employment_record.id},
+            send_push=False,
+        )
+
+        item = self._get_notification_item("Review Due")
+        self.assertEqual(item["first_name"], "Alice")
+        self.assertEqual(item["last_name"], "Johnson")
+        self.assertEqual(item["industry"], "Finance")
+        self.assertEqual(item["designation"], "Senior Analyst")
+
+    def test_dispute_notification_resolves_employee_from_dispute_ref(self):
+        notify_user(
+            user=self.employer,
+            title="Dispute Resolved",
+            body="Dispute resolved",
+            notification_type=Notification.NotificationType.DISPUTE_RESOLVED,
+            ref_id=self.dispute.id,
+            data={"dispute_id": self.dispute.id},
+            send_push=False,
+        )
+
+        item = self._get_notification_item("Dispute Resolved")
+        self.assertEqual(item["first_name"], "Alice")
+        self.assertEqual(item["last_name"], "Johnson")
+        self.assertEqual(item["industry"], "Finance")
+        self.assertEqual(item["designation"], "Senior Analyst")
+
+    def test_stale_employee_id_falls_back_to_record_lookup(self):
+        notify_user(
+            user=self.employer,
+            title="Stale Employee Id",
+            body="Should still resolve employee",
+            notification_type=Notification.NotificationType.REVIEW_OVERDUE,
+            ref_id=self.employment_record.id,
+            data={
+                "employee_id": 999999,
+                "record_id": self.employment_record.id,
+            },
+            send_push=False,
+        )
+
+        item = self._get_notification_item("Stale Employee Id")
+        self.assertEqual(item["first_name"], "Alice")
+        self.assertEqual(item["designation"], "Senior Analyst")
+
+    def test_notify_user_persists_employee_snapshot_in_data(self):
+        notification = notify_user(
+            user=self.employer,
+            title="Snapshot Test",
+            body="Stores employee fields",
+            notification_type=Notification.NotificationType.EMPLOYEE_ADDED,
+            ref_id=self.employee.id,
+            data={"employee_id": self.employee.id},
+            send_push=False,
+        )
+
+        self.assertEqual(notification.data["first_name"], "Alice")
+        self.assertEqual(notification.data["last_name"], "Johnson")
+        self.assertEqual(notification.data["industry"], "Finance")
+        self.assertEqual(notification.data["designation"], "Senior Analyst")
+
+        item = self._get_notification_item("Snapshot Test")
+        self.assertEqual(item["first_name"], "Alice")
+        self.assertEqual(item["designation"], "Senior Analyst")
 
 
 class NotificationAdminTests(TestCase):

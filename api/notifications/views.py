@@ -3,7 +3,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status, filters
 from django_filters.rest_framework import DjangoFilterBackend
-from django.db.models import Count, Q
 
 from api.core.mixin import GenericDotsViewSet, ListModelMixin
 from api.core import helper
@@ -99,28 +98,11 @@ class UserNotificationViewSets(GenericDotsViewSet, ListModelMixin):
     
     @action(detail=False, methods=["get"], permission_classes=[IsAuthenticated])
     def stats(self, request):
-        """Get notification statistics grouped by category."""
+        """Get notification statistics with per-type and category totals."""
         queryset = self.get_queryset()
-
-        counts = queryset.aggregate(
-            total=Count("id"),
-            unread_count=Count("id", filter=Q(is_read=False)),
-            disputes=Count("id", filter=Q(notification_type__in=Notification.DISPUTE_STAT_TYPES)),
-            reviews_due=Count("id", filter=Q(notification_type__in=Notification.REVIEW_DUE_STAT_TYPES)),
-            reviews_overdue=Count(
-                "id", filter=Q(notification_type__in=Notification.REVIEW_OVERDUE_STAT_TYPES)
-            ),
-            completed=Count("id", filter=Q(notification_type__in=Notification.REVIEW_COMPLETED_STAT_TYPES)),
-            subscription_warnings=Count(
-                "id", filter=Q(notification_type__in=Notification.SUBSCRIPTION_WARNING_STAT_TYPES)
-            ),
-            priority_notifications=Count("id", filter=Q(is_priority=True)),
+        stats_data = Notification.build_user_stats(
+            queryset,
+            support_ticket_count=SupportTicket.objects.filter(user=request.user).count(),
         )
-
-        stats_data = {
-            **counts,
-            "support_tickets": SupportTicket.objects.filter(user=request.user).count(),
-        }
-
         serializer = NotificationStatsSerializer(stats_data)
         return Response(serializer.data)

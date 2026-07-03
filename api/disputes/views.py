@@ -44,13 +44,13 @@ class DisputeAdminViewSet(GenericDotsViewSet):
         notify_user(
             user=employee_user,
             title="Your Dispute Has Been Responded To",
-            body=f"Admin has provided a response to your dispute: {dispute.subject}",
+            body=f"Admin has provided a response to your dispute: {dispute.title}",
             notification_type=Notification.NotificationType.DISPUTE_RESPONDED,
             is_priority=True,
             ref_id=dispute.id,
             data={
                 "dispute_id": dispute.id,
-                "subject": dispute.subject,
+                "title": dispute.title,
                 "admin_response": response_text[:100],
                 "responded_by": request.user.email,
             },
@@ -64,6 +64,7 @@ class DisputeAdminViewSet(GenericDotsViewSet):
             ref_id=dispute.id,
             data={
                 "dispute_id": dispute.id,
+                "employee_id": dispute.employee.id,
                 "employee_name": dispute.employee.full_name,
             },
         )
@@ -95,12 +96,12 @@ class DisputeAdminViewSet(GenericDotsViewSet):
         notify_user(
             user=employee_user,
             title="Your Dispute Has Been Resolved",
-            body=f"Your dispute about '{dispute.subject}' has been resolved.",
+            body=f"Your dispute about '{dispute.title}' has been resolved.",
             notification_type=Notification.NotificationType.DISPUTE_RESOLVED,
             ref_id=dispute.id,
             data={
                 "dispute_id": dispute.id,
-                "subject": dispute.subject,
+                "title": dispute.title,
                 "decision": decision,
                 "resolved_date": timezone.now().isoformat(),
             },
@@ -114,6 +115,7 @@ class DisputeAdminViewSet(GenericDotsViewSet):
             ref_id=dispute.id,
             data={
                 "dispute_id": dispute.id,
+                "employee_id": dispute.employee.id,
                 "employee_name": dispute.employee.full_name,
                 "decision": decision,
             },

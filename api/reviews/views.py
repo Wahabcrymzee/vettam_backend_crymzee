@@ -1,7 +1,7 @@
 from django.shortcuts import get_object_or_404
 from rest_framework.mixins import ListModelMixin
 from rest_framework.permissions import IsAuthenticated
-from django.utils import timezone
+import logging
 
 from api.core import helper
 from api.core.mixin import GenericDotsViewSet
@@ -15,6 +15,8 @@ from api.reviews.serializers import (
 )
 from api.notifications.models import Notification
 from api.notifications.services import notify_user
+
+logger = logging.getLogger(__name__)
 
 
 class PerformanceReviewListViewSet(ListModelMixin, GenericDotsViewSet):
@@ -43,27 +45,46 @@ class RaiseDisputeViewSet(GenericDotsViewSet):
         )
         serializer.is_valid(raise_exception=True)
         dispute = serializer.save()
-        
-        # Create DISPUTE_RAISED notification for employer
+        dispute = Dispute.objects.select_related(
+            "company__owner_user",
+            "employee",
+            "review__employment_record",
+        ).get(pk=dispute.pk)
+
+        # Notification is sent to the company owner (employer), not the employee.
         employer_user = dispute.company.owner_user
-        employee_name = f"{request.user.employee_profile.first_name} {request.user.employee_profile.last_name}"
-        
-        notify_user(
+        employee_profile = request.user.employee_profile
+        employee_name = employee_profile.full_name
+
+        reason_preview = dispute.reason[:100]
+        if len(dispute.reason) > 100:
+            reason_preview += "..."
+
+        notification = notify_user(
             user=employer_user,
-            title=f"New Dispute: {dispute.subject}",
-            body=f"Employee {employee_name} raised a dispute: {dispute.description[:100]}...",
+            title=f"New Dispute: {dispute.title}",
+            body=f"Employee {employee_name} raised a dispute: {reason_preview}",
             notification_type=Notification.NotificationType.DISPUTE_RAISED,
             is_priority=True,
             ref_id=dispute.id,
             data={
-                "employee_id": request.user.employee_profile.id,
+                "employee_id": employee_profile.id,
                 "employee_name": employee_name,
                 "dispute_id": dispute.id,
-                "subject": dispute.subject,
+                "title": dispute.title,
                 "review_id": review.id,
+                "record_id": review.employment_record_id,
             },
         )
-        
+
+        if notification is None:
+            logger.error(
+                "Dispute #%s created but notification was not saved for employer %s "
+                "(is_notification_enabled may be false).",
+                dispute.id,
+                employer_user.id,
+            )
+
         return helper.SuccessResponse(DisputeSerializer(dispute).data)
 
 

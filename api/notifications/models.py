@@ -1,5 +1,6 @@
 from django.db import models
 from django.conf import settings
+from django.db.models import Count
 
 
 class Notification(models.Model):
@@ -54,6 +55,50 @@ class Notification(models.Model):
         NotificationType.SUBSCRIPTION_DOWNGRADED,
         NotificationType.SUBSCRIPTION_CANCELLED,
     )
+    EMPLOYEE_STAT_TYPES = (
+        NotificationType.EMPLOYEE_ADDED,
+        NotificationType.EMPLOYEE_REMOVED,
+        NotificationType.EMPLOYEE_HISTORY_UPDATED,
+    )
+    ADMIN_STAT_TYPES = (
+        NotificationType.ADMIN_ACTION,
+        NotificationType.SYSTEM,
+    )
+    STAT_CATEGORIES = (
+        ("disputes", DISPUTE_STAT_TYPES),
+        ("reviews_due", REVIEW_DUE_STAT_TYPES),
+        ("reviews_overdue", REVIEW_OVERDUE_STAT_TYPES),
+        ("completed", REVIEW_COMPLETED_STAT_TYPES),
+        ("subscription_warnings", SUBSCRIPTION_WARNING_STAT_TYPES),
+        ("employees", EMPLOYEE_STAT_TYPES),
+        ("admin", ADMIN_STAT_TYPES),
+    )
+
+    @classmethod
+    def build_category_breakdown(cls, type_counts, stat_types):
+        """Return per-type counts followed by a collective total for a category."""
+        breakdown = {stat_type: type_counts.get(stat_type, 0) for stat_type in stat_types}
+        breakdown["total"] = sum(breakdown.values())
+        return breakdown
+
+    @classmethod
+    def build_user_stats(cls, queryset, *, support_ticket_count):
+        type_counts = {
+            row["notification_type"]: row["count"]
+            for row in queryset.values("notification_type").annotate(count=Count("id"))
+        }
+
+        stats_data = {
+            "total": sum(type_counts.values()),
+            "unread_count": queryset.filter(is_read=False).count(),
+            "priority_notifications": queryset.filter(is_priority=True).count(),
+            "support_tickets": support_ticket_count,
+        }
+
+        for category_name, stat_types in cls.STAT_CATEGORIES:
+            stats_data[category_name] = cls.build_category_breakdown(type_counts, stat_types)
+
+        return stats_data
     
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
     
