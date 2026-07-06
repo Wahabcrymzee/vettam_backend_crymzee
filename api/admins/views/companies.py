@@ -13,6 +13,7 @@ from api.admins.serializers.companies import (
     AdminCompanyListSerializer,
     AdminCompanyDetailSerializer,
     AdminCompanyUpdateSerializer,
+    AdminCompanyUpdateWithPasswordSerializer,
     CompanyStatsSerializer,
 )
 from api.companies.models import Company
@@ -72,8 +73,8 @@ class AdminCompanyViewSet(ListModelMixin, GenericDotsViewSet):
             )
         
         company = get_object_or_404(Company, pk=pk)
-        serializer = AdminCompanyUpdateSerializer(
-            company, data=request.data, partial=True
+        serializer = AdminCompanyUpdateWithPasswordSerializer(
+            company, data=request.data, partial=True, context={'request': request}
         )
         serializer.is_valid(raise_exception=True)
         updated_company = serializer.save()

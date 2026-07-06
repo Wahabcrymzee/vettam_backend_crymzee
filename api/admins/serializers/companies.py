@@ -183,6 +183,31 @@ class AdminCompanyUpdateSerializer(serializers.ModelSerializer):
         return value
 
 
+class AdminCompanyUpdateWithPasswordSerializer(AdminCompanyUpdateSerializer):
+    """Serializer for updating company information with admin password validation"""
+    password = serializers.CharField(write_only=True)
+    
+    class Meta(AdminCompanyUpdateSerializer.Meta):
+        fields = AdminCompanyUpdateSerializer.Meta.fields + ["password"]
+    
+    def validate_password(self, value):
+        """Validate admin's password"""
+        request = self.context.get('request')
+        if not request or not request.user:
+            raise serializers.ValidationError("Authentication required.")
+        
+        # Check if the provided password matches the admin's password
+        if not request.user.check_password(value):
+            raise serializers.ValidationError("Invalid password. Please enter your correct password to authorize this update.")
+        
+        return value
+    
+    def update(self, instance, validated_data):
+        """Remove password from validated_data before updating"""
+        validated_data.pop('password', None)  # Remove password field
+        return super().update(instance, validated_data)
+
+
 class CompanyStatsSerializer(serializers.Serializer):
     """Serializer for company management statistics"""
     total_companies = serializers.IntegerField()

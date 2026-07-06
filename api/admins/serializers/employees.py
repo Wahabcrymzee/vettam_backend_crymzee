@@ -236,6 +236,31 @@ class AdminEmployeeUpdateSerializer(serializers.ModelSerializer):
         return instance
 
 
+class AdminEmployeeUpdateWithPasswordSerializer(AdminEmployeeUpdateSerializer):
+    """Serializer for updating employee information with admin password validation"""
+    password = serializers.CharField(write_only=True)
+    
+    class Meta(AdminEmployeeUpdateSerializer.Meta):
+        fields = AdminEmployeeUpdateSerializer.Meta.fields + ["password"]
+    
+    def validate_password(self, value):
+        """Validate admin's password"""
+        request = self.context.get('request')
+        if not request or not request.user:
+            raise serializers.ValidationError("Authentication required.")
+        
+        # Check if the provided password matches the admin's password
+        if not request.user.check_password(value):
+            raise serializers.ValidationError("Invalid password. Please enter your correct password to authorize this update.")
+        
+        return value
+    
+    def update(self, instance, validated_data):
+        """Remove password from validated_data before updating"""
+        validated_data.pop('password', None)  # Remove password field
+        return super().update(instance, validated_data)
+
+
 class AdminEmployeeStatsSerializer(serializers.Serializer):
     """Serializer for employee management statistics"""
     total_employees = serializers.IntegerField()

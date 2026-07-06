@@ -71,6 +71,7 @@ class ChatHistoryView(GenericDotsViewSet, ListModelMixin, DestroyDotsModelMixin)
     serializer_class = ChatMessageSerializer
     queryset = ChatMessage.objects.all()
     permission_classes = [IsAuthenticated]
+    pagination_class = None  # Disable pagination for chat history
 
     def get_queryset(self):
         user = self.request.user

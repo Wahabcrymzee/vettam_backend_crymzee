@@ -12,6 +12,7 @@ from api.admins.serializers.employees import (
     AdminEmployeeListSerializer,
     AdminEmployeeDetailSerializer,
     AdminEmployeeUpdateSerializer,
+    AdminEmployeeUpdateWithPasswordSerializer,
     AdminEmployeeStatsSerializer,
     AdminEmployeeReviewSerializer,
 )
@@ -68,8 +69,8 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
     def partial_update(self, request, pk=None):
         """Update employee information"""
         employee = get_object_or_404(EmployeeProfile, pk=pk)
-        serializer = AdminEmployeeUpdateSerializer(
-            employee, data=request.data, partial=True
+        serializer = AdminEmployeeUpdateWithPasswordSerializer(
+            employee, data=request.data, partial=True, context={'request': request}
         )
         serializer.is_valid(raise_exception=True)
         updated_employee = serializer.save()

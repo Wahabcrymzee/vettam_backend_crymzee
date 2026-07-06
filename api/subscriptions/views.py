@@ -154,16 +154,9 @@ class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMix
             id=current_plan.id if current_plan else None
         )
         
-        # Categorize plans as upgrades or downgrades based on price
-        upgrade_options = []
-        downgrade_options = []
-        
-        if current_plan:
-            for plan in available_plans:
-                if plan.price > current_plan.price:
-                    upgrade_options.append(plan)
-                elif plan.price < current_plan.price:
-                    downgrade_options.append(plan)
+        # Categorize plans as upgrades or downgrades based on plan hierarchy
+        upgrade_options = SubscriptionPlan.get_upgrade_options(current_plan)
+        downgrade_options = SubscriptionPlan.get_downgrade_options(current_plan)
         
         comparison_data = {
             'current_plan': current_plan,
@@ -288,8 +281,8 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
                 'employees_to_remove': employees_to_remove
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        is_upgrade = new_plan.price > current_plan.price
-        is_downgrade = new_plan.price <= current_plan.price
+        is_upgrade = new_plan.is_higher_tier_than(current_plan)
+        is_downgrade = new_plan.is_lower_tier_than(current_plan) or new_plan.is_same_tier_as(current_plan)
         
         if is_upgrade:
             # Handle upgrade: immediate payment required

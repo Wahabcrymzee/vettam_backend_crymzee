@@ -63,6 +63,80 @@ class SubscriptionPlan(BaseModel):
     def display_price(self):
         """Format price for display"""
         return f"₦{self.price:,.2f}"
+    
+    def get_plan_hierarchy_level(self):
+        """Get the hierarchy level of this plan type (lower number = lower tier)"""
+        hierarchy = {
+            self.PlanType.FREE: 0,
+            self.PlanType.BASIC: 1,
+            self.PlanType.PROFESSIONAL: 2,
+            self.PlanType.ENTERPRISE: 3
+        }
+        return hierarchy.get(self.plan_type, 0)
+    
+    def is_higher_tier_than(self, other_plan):
+        """Check if this plan is a higher tier than another plan"""
+        if not other_plan:
+            return True
+        return self.get_plan_hierarchy_level() > other_plan.get_plan_hierarchy_level()
+    
+    def is_lower_tier_than(self, other_plan):
+        """Check if this plan is a lower tier than another plan"""
+        if not other_plan:
+            return False
+        return self.get_plan_hierarchy_level() < other_plan.get_plan_hierarchy_level()
+    
+    def is_same_tier_as(self, other_plan):
+        """Check if this plan is the same tier as another plan"""
+        if not other_plan:
+            return False
+        return self.get_plan_hierarchy_level() == other_plan.get_plan_hierarchy_level()
+    
+    @classmethod
+    def get_upgrade_options(cls, current_plan):
+        """Get all plans that are upgrades from the current plan"""
+        if not current_plan:
+            return cls.objects.filter(is_active=True).exclude(plan_type=cls.PlanType.FREE)
+        
+        current_level = current_plan.get_plan_hierarchy_level()
+        upgrade_plan_types = []
+        
+        for plan_type, level in [
+            (cls.PlanType.FREE, 0),
+            (cls.PlanType.BASIC, 1), 
+            (cls.PlanType.PROFESSIONAL, 2),
+            (cls.PlanType.ENTERPRISE, 3)
+        ]:
+            if level > current_level:
+                upgrade_plan_types.append(plan_type)
+        
+        return cls.objects.filter(
+            is_active=True,
+            plan_type__in=upgrade_plan_types
+        )
+    
+    @classmethod
+    def get_downgrade_options(cls, current_plan):
+        """Get all plans that are downgrades from the current plan"""
+        if not current_plan:
+            return cls.objects.none()
+        
+        current_level = current_plan.get_plan_hierarchy_level()
+        downgrade_plan_types = []
+        
+        for plan_type, level in [
+            (cls.PlanType.FREE, 0),
+            (cls.PlanType.BASIC, 1),
+            (cls.PlanType.PROFESSIONAL, 2),
+            (cls.PlanType.ENTERPRISE, 3)
+        ]:
+            if level < current_level:
+                downgrade_plan_types.append(plan_type)
+        
+        return cls.objects.filter(
+            is_active=True,
+            plan_type__in=downgrade_plan_types
+        )
 
 
 class CompanySubscription(BaseModel):
