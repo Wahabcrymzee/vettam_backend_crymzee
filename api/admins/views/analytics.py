@@ -24,6 +24,68 @@ RANGE_DAYS = {
     "1year": 365,
 }
 
+PLAN_TYPE_ORDER = [
+    SubscriptionPlan.PlanType.BASIC,
+    SubscriptionPlan.PlanType.PROFESSIONAL,
+    SubscriptionPlan.PlanType.ENTERPRISE,
+]
+
+BILLING_INTERVAL_KEYS = [
+    SubscriptionPlan.BillingInterval.MONTHLY,
+    SubscriptionPlan.BillingInterval.SEMI_ANNUAL,
+    SubscriptionPlan.BillingInterval.ANNUAL,
+]
+
+
+def get_subscription_breakdown_by_plan(active_only=True):
+    """
+    Return active subscription counts grouped by plan type and billing interval.
+
+    Example:
+        {
+            "basic": {"total": 5, "monthly": 2, "semi_annual": 1, "annual": 2},
+            "professional": {...},
+            "enterprise": {...},
+            "total": 12,
+        }
+    """
+    queryset = CompanySubscription.objects.filter(plan__isnull=False)
+    if active_only:
+        queryset = queryset.filter(
+            status=CompanySubscription.SubscriptionStatus.ACTIVE
+        )
+
+    counts = (
+        queryset
+        .filter(plan__plan_type__in=PLAN_TYPE_ORDER)
+        .values("plan__plan_type", "plan__billing_interval")
+        .annotate(count=Count("id"))
+    )
+
+    breakdown = {
+        plan_type: {
+            "total": 0,
+            SubscriptionPlan.BillingInterval.MONTHLY: 0,
+            SubscriptionPlan.BillingInterval.SEMI_ANNUAL: 0,
+            SubscriptionPlan.BillingInterval.ANNUAL: 0,
+        }
+        for plan_type in PLAN_TYPE_ORDER
+    }
+
+    for row in counts:
+        plan_type = row["plan__plan_type"]
+        billing_interval = row["plan__billing_interval"]
+        if plan_type not in breakdown:
+            continue
+        if billing_interval in breakdown[plan_type]:
+            breakdown[plan_type][billing_interval] = row["count"]
+            breakdown[plan_type]["total"] += row["count"]
+
+    return {
+        **breakdown,
+        "total": sum(item["total"] for item in breakdown.values()),
+    }
+
 
 class AdminAnalyticsViewSet(GenericDotsViewSet):
     """
@@ -144,6 +206,7 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
         company_trend = self._trend_data(Company.objects, "created_at", range_param, start)
         staff_trend = self._trend_data(EmployeeProfile.objects, "created_at", range_param, start)
         subscription_trend = self._trend_data(CompanySubscription.objects, "created_at", range_param, start)
+        subscription_breakdown = get_subscription_breakdown_by_plan(active_only=True)
 
         return helper.SuccessResponse({
             "range": range_param,
@@ -158,6 +221,7 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
                     "active": active_subscriptions,
                     "new_in_range": new_subscriptions,
                     "growth_pct": self._growth_pct(new_subscriptions, prev_subscriptions),
+                    "by_plan_type": subscription_breakdown,
                 },
                 "staff": {
                     "total": total_staff,
@@ -219,6 +283,7 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
         )
 
         growth_trend = self._trend_data(Company.objects, "created_at", range_param, start)
+        subscription_breakdown = get_subscription_breakdown_by_plan(active_only=True)
 
         return helper.SuccessResponse({
             "range": range_param,
@@ -229,6 +294,7 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
                 "new_in_range": new_in_range,
                 "growth_pct": self._growth_pct(new_in_range, prev_in_range),
                 "avg_staff_per_company": round(avg_staff, 1) if avg_staff else 0,
+                "subscriptions_by_plan_type": subscription_breakdown,
             },
             "charts": {
                 "growth_trend": growth_trend,
@@ -239,6 +305,14 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
                 "top_companies_by_staff": {
                     "labels": [c["company_name"] for c in top_companies],
                     "data": [c["staff_count"] for c in top_companies],
+                },
+                "subscription_plan_distribution": {
+                    "labels": ["Basic", "Professional", "Enterprise"],
+                    "data": [
+                        subscription_breakdown["basic"]["total"],
+                        subscription_breakdown["professional"]["total"],
+                        subscription_breakdown["enterprise"]["total"],
+                    ],
                 },
             },
             "top_companies": list(top_companies),
