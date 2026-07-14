@@ -843,6 +843,7 @@ class _EmployerDisputeReviewSerializer(serializers.Serializer):
 
 class EmployerDisputeSerializer(serializers.ModelSerializer):
     employee_id = serializers.IntegerField(source="employee.id", read_only=True)
+    user_id = serializers.IntegerField(source="employee.user_id", read_only=True)
     employee_name = serializers.CharField(source="employee.full_name", read_only=True)
     review = _EmployerDisputeReviewSerializer(read_only=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
@@ -852,6 +853,7 @@ class EmployerDisputeSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "employee_id",
+            "user_id",
             "employee_name",
             "review",
             "reason",
