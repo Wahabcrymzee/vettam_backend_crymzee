@@ -38,3 +38,11 @@ class IsAdmin(permissions.BasePermission):
         if not getattr(request.user, "role", False):
             return False
         return request.user.role == User.Role.ADMIN
+
+
+class IsDjangoStaffUser(permissions.BasePermission):
+    """Permission class to allow only Django staff/admin users to access endpoints."""
+    message = {"permission": ["You must be logged in as a Django admin user to access this."]}
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and request.user.is_staff)
