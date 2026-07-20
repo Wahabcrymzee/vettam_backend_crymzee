@@ -10,7 +10,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from api.subscriptions.models import CompanySubscription, SubscriptionHistory, SubscriptionPlan
+from api.subscriptions.models import CompanySubscription, SubscriptionHistory
 
 logger = logging.getLogger(__name__)
 
@@ -34,23 +34,53 @@ def get_pending_downgrades(days_ahead: int = 0):
 
 
 def apply_single_downgrade(subscription: CompanySubscription) -> None:
-    """Apply a scheduled downgrade for one subscription."""
+    """
+    Apply a scheduled downgrade for one subscription.
+
+    Re-validates the guards that were checked at schedule time, because a lot can
+    change during the days/months between "downgrade scheduled" and "downgrade due":
+    - The company may have hired more employees than the target plan allows.
+    - The target plan may have since been deactivated.
+    In either case we raise so the caller records it as an actionable error instead
+    of silently degrading the company's service or downgrading to a dead plan. The
+    pending downgrade is left untouched so it's retried on the next run once fixed.
+    """
     with transaction.atomic():
+        # Re-fetch with a row lock in case an upgrade/downgrade request for this
+        # same subscription is being processed concurrently via the API.
+        subscription = CompanySubscription.objects.select_for_update().select_related(
+            "company", "plan"
+        ).get(id=subscription.id)
+
         old_plan = subscription.plan
         target_plan = subscription.pending_downgrade_plan
 
+        if not target_plan:
+            # Downgrade was already applied/cancelled by another process; nothing to do.
+            logger.info(
+                "Skipping downgrade for subscription %s: no pending downgrade plan (already processed).",
+                subscription.id,
+            )
+            return
+
+        if not target_plan.is_active:
+            raise ValueError(
+                f"Cannot apply downgrade for company {subscription.company_id}: "
+                f"target plan '{target_plan.name}' is no longer active. Manual intervention required."
+            )
+
+        if target_plan.max_employees and subscription.current_employee_count > target_plan.max_employees:
+            employees_to_remove = subscription.current_employee_count - target_plan.max_employees
+            raise ValueError(
+                f"Cannot apply downgrade for company {subscription.company_id}: "
+                f"has {subscription.current_employee_count} employees but '{target_plan.name}' "
+                f"allows only {target_plan.max_employees}. Remove {employees_to_remove} employee(s) first."
+            )
+
         subscription.apply_scheduled_downgrade()
         subscription.start_date = timezone.now()
-
-        if target_plan.plan_type == SubscriptionPlan.PlanType.FREE:
-            subscription.next_payment_date = None
-        elif target_plan.billing_interval == SubscriptionPlan.BillingInterval.MONTHLY:
-            subscription.next_payment_date = timezone.now() + timedelta(days=30)
-        elif target_plan.billing_interval == SubscriptionPlan.BillingInterval.SEMI_ANNUAL:
-            subscription.next_payment_date = timezone.now() + timedelta(days=180)
-        elif target_plan.billing_interval == SubscriptionPlan.BillingInterval.ANNUAL:
-            subscription.next_payment_date = timezone.now() + timedelta(days=365)
-
+        # Single source of truth for billing-cycle length (see SubscriptionPlan.compute_next_payment_date).
+        subscription.next_payment_date = target_plan.compute_next_payment_date()
         subscription.save()
 
         SubscriptionHistory.objects.create(

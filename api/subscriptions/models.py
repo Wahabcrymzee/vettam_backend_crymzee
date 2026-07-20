@@ -1,4 +1,8 @@
+from datetime import timedelta
+from decimal import Decimal
+
 from django.db import models
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.contrib.auth import get_user_model
 
@@ -74,23 +78,95 @@ class SubscriptionPlan(BaseModel):
         }
         return hierarchy.get(self.plan_type, 0)
     
+    def get_annual_equivalent_cost(self):
+        """
+        Calculate the annual equivalent cost of this plan.
+        This normalizes prices across different billing intervals.
+        Used for display/reporting only — NOT for upgrade/downgrade decisions.
+        
+        Returns:
+            Decimal: The annualized cost (what you'd pay in a year)
+        """
+        if self.plan_type == self.PlanType.FREE:
+            return Decimal('0.00')
+        return self.price * Decimal(str(365 / self.get_billing_cycle_days()))
+    
+    # Billing interval -> number of days in that cycle.
+    # Single source of truth: every place that needs a cycle length (next payment
+    # date calculations, scheduled downgrades, webhooks) must go through this.
+    BILLING_INTERVAL_DAYS = {
+        BillingInterval.MONTHLY: 30,
+        BillingInterval.SEMI_ANNUAL: 180,
+        BillingInterval.ANNUAL: 365,
+    }
+    
+    def get_billing_cycle_days(self):
+        """Number of days in this plan's billing cycle (defaults to 30 if unknown)."""
+        return self.BILLING_INTERVAL_DAYS.get(self.billing_interval, 30)
+    
+    def compute_next_payment_date(self, from_date=None):
+        """
+        Compute the next payment date for this plan starting from `from_date`
+        (defaults to now). Free plans never have a next payment date.
+        """
+        if self.plan_type == self.PlanType.FREE:
+            return None
+        base = from_date or timezone.now()
+        return base + timedelta(days=self.get_billing_cycle_days())
+    
+    class PlanChangeType:
+        """Possible outcomes when comparing two plans via `compare_to()`."""
+        UPGRADE = "upgrade"
+        DOWNGRADE = "downgrade"
+        LATERAL = "lateral"
+    
+    def compare_to(self, other_plan):
+        """
+        Single source of truth for comparing this plan against another plan.
+        Returns one of `PlanChangeType.UPGRADE` / `DOWNGRADE` / `LATERAL`.
+        
+        Decision rules:
+        1. Different plan type -> use tier hierarchy (Free < Basic < Professional < Enterprise)
+        2. Same plan type -> use price per invoice:
+           - Higher price = bigger upfront commitment = UPGRADE
+           - Lower price = smaller commitment = DOWNGRADE
+           - Equal price = LATERAL (e.g. billing-interval-only change, no charge)
+        
+        Examples:
+        - Basic Monthly -> Professional Monthly = UPGRADE (different tier)
+        - Enterprise Monthly (N50k) -> Enterprise 6-Month (N285k) = UPGRADE (same tier, higher price)
+        - Enterprise 6-Month (N285k) -> Enterprise Monthly (N50k) = DOWNGRADE (same tier, lower price)
+        """
+        if not other_plan:
+            return self.PlanChangeType.UPGRADE
+        
+        self_level = self.get_plan_hierarchy_level()
+        other_level = other_plan.get_plan_hierarchy_level()
+        
+        if self_level != other_level:
+            return self.PlanChangeType.UPGRADE if self_level > other_level else self.PlanChangeType.DOWNGRADE
+        
+        if self.price == other_plan.price:
+            return self.PlanChangeType.LATERAL
+        return self.PlanChangeType.UPGRADE if self.price > other_plan.price else self.PlanChangeType.DOWNGRADE
+    
     def is_higher_tier_than(self, other_plan):
-        """Check if this plan is a higher tier than another plan"""
+        """Deprecated shim over `compare_to()` — kept for backward compatibility."""
         if not other_plan:
             return True
-        return self.get_plan_hierarchy_level() > other_plan.get_plan_hierarchy_level()
+        return self.compare_to(other_plan) == self.PlanChangeType.UPGRADE
     
     def is_lower_tier_than(self, other_plan):
-        """Check if this plan is a lower tier than another plan"""
+        """Deprecated shim over `compare_to()` — kept for backward compatibility."""
         if not other_plan:
             return False
-        return self.get_plan_hierarchy_level() < other_plan.get_plan_hierarchy_level()
+        return self.compare_to(other_plan) == self.PlanChangeType.DOWNGRADE
     
     def is_same_tier_as(self, other_plan):
-        """Check if this plan is the same tier as another plan"""
+        """Deprecated shim over `compare_to()` — kept for backward compatibility."""
         if not other_plan:
             return False
-        return self.get_plan_hierarchy_level() == other_plan.get_plan_hierarchy_level()
+        return self.compare_to(other_plan) == self.PlanChangeType.LATERAL
     
     @classmethod
     def get_upgrade_options(cls, current_plan):
@@ -292,6 +368,7 @@ class PaymentTransaction(BaseModel):
         UPGRADE = "upgrade", _("Upgrade")
         DOWNGRADE = "downgrade", _("Downgrade")
         SCHEDULED_DOWNGRADE = "scheduled_downgrade", _("Scheduled Downgrade")
+        PLAN_SWITCH = "plan_switch", _("Plan Switch")
     
     # Transaction identification
     reference = models.CharField(
@@ -379,6 +456,7 @@ class SubscriptionHistory(BaseModel):
         CREATED = "created", _("Created")
         UPGRADED = "upgraded", _("Upgraded")
         DOWNGRADED = "downgraded", _("Downgraded")
+        CHANGED = "changed", _("Changed")
         RENEWED = "renewed", _("Renewed")
         CANCELLED = "cancelled", _("Cancelled")
         SUSPENDED = "suspended", _("Suspended")

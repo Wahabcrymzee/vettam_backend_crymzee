@@ -47,6 +47,7 @@ from api.subscriptions.serializers import (
     PaymentWebhookSerializer
 )
 from api.subscriptions.paystack import PaystackService
+from api.subscriptions.services.plan_change import change_subscription_plan, PlanChangeError
 
 logger = logging.getLogger(__name__)
 
@@ -226,6 +227,11 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
     def upgrade(self, request, pk=None):
         """
         Upgrade/downgrade subscription to a new plan.
+        
+        All decision-making (upgrade vs downgrade vs lateral switch), locking, and
+        state mutation is delegated to `change_subscription_plan()` in
+        `api.subscriptions.services.plan_change` — this view is only responsible for
+        request/response translation.
         """
         # Get company from the owner_user relationship
         try:
@@ -260,128 +266,18 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
             is_active=True
         )
         
-        # Determine if this is an upgrade or downgrade
-        current_plan = subscription.plan
-
-        # Enforce employee-limit rule when moving to a smaller plan.
-        # The company must first reduce its employee count to fit the target plan.
-        if new_plan.max_employees < subscription.current_employee_count:
-            employees_to_remove = subscription.current_employee_count - new_plan.max_employees
-            return Response({
-                'error': 'employee_limit_exceeded',
-                'message': (
-                    f'You currently have {subscription.current_employee_count} employees, but the '
-                    f'{new_plan.name} plan allows a maximum of {new_plan.max_employees}. '
-                    f'To downgrade to {new_plan.name}, please remove at least {employees_to_remove} '
-                    f'employee(s) so your team fits within the new plan limit, then try again.'
-                ),
-                'current_employee_count': subscription.current_employee_count,
-                'target_plan': new_plan.name,
-                'target_plan_max_employees': new_plan.max_employees,
-                'employees_to_remove': employees_to_remove
-            }, status=status.HTTP_400_BAD_REQUEST)
-
-        is_upgrade = new_plan.is_higher_tier_than(current_plan)
-        is_downgrade = new_plan.is_lower_tier_than(current_plan) or new_plan.is_same_tier_as(current_plan)
-        
-        if is_upgrade:
-            # Handle upgrade: immediate payment required
-            paystack_service = PaystackService()
-            reference = f"UPGRADE-{subscription.company.id}-{uuid.uuid4().hex[:12].upper()}"
-            
-            # Create transaction record
-            with transaction.atomic():
-                payment_transaction = PaymentTransaction.objects.create(
-                    reference=reference,
-                    company=subscription.company,
-                    subscription=subscription,
-                    plan=new_plan,
-                    amount=new_plan.price,
-                    transaction_type=PaymentTransaction.TransactionType.UPGRADE,
-                    initiated_by=request.user
-                )
-            
-            # Initialize payment with Paystack (one-time payment)
-            payment_response = paystack_service.initialize_subscription_payment(
-                company=subscription.company,
-                plan=new_plan,
-                user_email=request.user.email,
-                reference=reference,
+        try:
+            result = change_subscription_plan(
+                subscription_id=subscription.id,
+                new_plan=new_plan,
+                user=request.user,
                 callback_url=serializer.validated_data.get('callback_url'),
-                use_plan=False  # Use one-time payment instead of Paystack plans
             )
-            
-            if not payment_response.get('status'):
-                payment_transaction.status = PaymentTransaction.TransactionStatus.FAILED
-                payment_transaction.save()
-                return Response({
-                    'error': 'Payment initialization failed. Please try again.'
-                }, status=status.HTTP_502_BAD_GATEWAY)
-            
-            return Response({
-                'access_code': payment_response['data']['access_code'],
-                'authorization_url': payment_response['data']['authorization_url'],
-                'reference': reference,
-                'message': f'Payment initialized for {new_plan.name}'
-            })
-            
-        elif is_downgrade:
-            # Handle downgrade: schedule for end of billing period
-            
-            # Calculate downgrade date (end of current billing period)
-            if subscription.next_payment_date:
-                scheduled_date = subscription.next_payment_date
-            else:
-                # If no next payment date, calculate based on current plan's billing interval
-                from datetime import timedelta
-                if current_plan.billing_interval == SubscriptionPlan.BillingInterval.MONTHLY:
-                    scheduled_date = timezone.now() + timedelta(days=30)
-                elif current_plan.billing_interval == SubscriptionPlan.BillingInterval.SEMI_ANNUAL:
-                    scheduled_date = timezone.now() + timedelta(days=180)
-                elif current_plan.billing_interval == SubscriptionPlan.BillingInterval.ANNUAL:
-                    scheduled_date = timezone.now() + timedelta(days=365)
-                else:
-                    scheduled_date = timezone.now() + timedelta(days=30)  # default to monthly
-            
-            # Cancel any existing scheduled downgrade
-            if subscription.has_pending_downgrade():
-                subscription.cancel_scheduled_downgrade()
-            
-            # Schedule the new downgrade
-            with transaction.atomic():
-                subscription.schedule_downgrade(new_plan, scheduled_date)
-                
-                # Create transaction record for scheduled downgrade
-                reference = f"SCHEDULED-DOWNGRADE-{subscription.company.id}-{uuid.uuid4().hex[:12].upper()}"
-                PaymentTransaction.objects.create(
-                    reference=reference,
-                    company=subscription.company,
-                    subscription=subscription,
-                    plan=new_plan,
-                    amount=new_plan.price,
-                    transaction_type=PaymentTransaction.TransactionType.SCHEDULED_DOWNGRADE,
-                    status=PaymentTransaction.TransactionStatus.SUCCESS,  # No payment needed
-                    initiated_by=request.user
-                )
-                
-                # Record history
-                from api.subscriptions.models import SubscriptionHistory
-                SubscriptionHistory.objects.create(
-                    subscription=subscription,
-                    change_type=SubscriptionHistory.ChangeType.DOWNGRADED,
-                    previous_plan=current_plan,
-                    new_plan=new_plan,
-                    changed_by=request.user,
-                    reason=f'Downgrade to {new_plan.name} scheduled for {scheduled_date.strftime("%B %d, %Y")}'
-                )
-            
-            return Response({
-                'message': f'Downgrade to {new_plan.name} has been scheduled for {scheduled_date.strftime("%B %d, %Y")}. '
-                          f'Your current plan ({current_plan.name}) will remain active until then.',
-                'scheduled_date': scheduled_date.isoformat(),
-                'current_plan': current_plan.name,
-                'target_plan': new_plan.name
-            })
+        except PlanChangeError as exc:
+            error_body = {'error': exc.code, 'message': exc.message, **exc.extra}
+            return Response(error_body, status=exc.http_status)
+        
+        return Response(result.payload)
 
     @action(detail=False, methods=['post'], permission_classes=[IsEmployer])
     def cancel(self, request, pk=None):
@@ -430,8 +326,15 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
                     'error': 'Failed to cancel subscription with payment provider. Please contact support.'
                 }, status=status.HTTP_502_BAD_GATEWAY)
         
-        # Update subscription status
+        # Update subscription status. Row-locked + re-checked inside the transaction
+        # so a concurrent upgrade/downgrade/webhook can't race this cancellation.
         with transaction.atomic():
+            subscription = CompanySubscription.objects.select_for_update().get(id=subscription.id)
+            if subscription.status != CompanySubscription.SubscriptionStatus.ACTIVE:
+                return Response({
+                    'error': 'Only active subscriptions can be cancelled'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
             subscription.status = CompanySubscription.SubscriptionStatus.CANCELLED
             subscription.save()
             
@@ -772,131 +675,98 @@ class PaystackWebhookViewSet(viewsets.ViewSet):
         return Response({'status': 'ok'})
     
     def _handle_charge_success(self, data):
-        """Handle successful charge webhook - Create/Update subscription with detailed logging"""
+        """
+        Handle successful charge webhook - Create/Update subscription.
+        
+        Idempotent by design: Paystack (and most payment providers) may deliver the
+        same webhook event more than once. We use `transaction.subscription_id` being
+        set as the "fully processed" marker — if a transaction already reached that
+        state, we skip re-applying the plan change so a duplicate delivery can never
+        double-apply history entries or reset billing dates.
+        """
         reference = data.get('reference', '')
         logger.info(f"[WEBHOOK] START: Processing charge.success for reference: {reference}")
-        logger.info(f"[WEBHOOK] Payload: {data}")
         
         try:
-            # Get the transaction
-            transaction = PaymentTransaction.objects.get(reference=reference)
-            logger.info(f"[WEBHOOK] Found transaction: {transaction.reference}")
-            logger.info(f"[WEBHOOK]   Status: {transaction.status}")
-            logger.info(f"[WEBHOOK]   Type: {transaction.transaction_type}")
-            logger.info(f"[WEBHOOK]   Already linked to subscription: {transaction.subscription_id}")
-            
-            # Update transaction status
-            if transaction.status != PaymentTransaction.TransactionStatus.SUCCESS:
-                transaction.status = PaymentTransaction.TransactionStatus.SUCCESS
-                transaction.paystack_response = data
-                transaction.save()
-                logger.info(f"[WEBHOOK] [SUCCESS] Updated transaction status to SUCCESS")
-            else:
-                logger.info(f"[WEBHOOK] Transaction already SUCCESS")
-            
-            # Get company and plan
-            company = transaction.company
-            plan = transaction.plan
-            logger.info(f"[WEBHOOK] Company: {company.company_name} (ID: {company.id})")
-            logger.info(f"[WEBHOOK] Plan: {plan.name} (ID: {plan.id})")
-            
-            # Get existing subscription
-            try:
-                subscription = company.subscription
-                is_new_subscription = False
-                logger.info(f"[WEBHOOK] Found existing subscription: {subscription.id}")
-                logger.info(f"[WEBHOOK]   Current plan: {subscription.plan.name if subscription.plan else 'None'}")
-            except CompanySubscription.DoesNotExist:
-                subscription = None
-                is_new_subscription = True
-                logger.info(f"[WEBHOOK] No existing subscription - will create new")
-            
-            # Determine transaction type
-            is_upgrade = transaction.transaction_type == PaymentTransaction.TransactionType.UPGRADE
-            is_downgrade = transaction.transaction_type == PaymentTransaction.TransactionType.DOWNGRADE
-            is_new_sub_type = transaction.transaction_type == PaymentTransaction.TransactionType.NEW_SUBSCRIPTION
-            
-            if is_upgrade:
-                logger.info(f"[WEBHOOK] [UPGRADE] UPGRADE detected")
-            elif is_downgrade:
-                logger.info(f"[WEBHOOK] [DOWNGRADE] DOWNGRADE detected")
-            elif is_new_sub_type:
-                logger.info(f"[WEBHOOK] [NEW] NEW SUBSCRIPTION detected")
-            
-            # Process subscription - ALWAYS process, regardless of whether transaction.subscription is set
-            logger.info(f"[WEBHOOK] Processing subscription update...")
-            
-            if is_new_subscription:
-                # Create new subscription
-                subscription = CompanySubscription.objects.create(
-                    company=company,
-                    plan=plan,
-                    status=CompanySubscription.SubscriptionStatus.ACTIVE,
-                    start_date=timezone.now()
-                )
-                logger.info(f"[WEBHOOK] [SUCCESS] Created NEW subscription: {subscription.id}")
-            else:
-                # Update existing subscription
-                old_plan = subscription.plan
-                subscription.plan = plan
-                subscription.status = CompanySubscription.SubscriptionStatus.ACTIVE
-                subscription.start_date = timezone.now()
+            with transaction.atomic():
+                # Lock the transaction row so a concurrent duplicate delivery of the
+                # same webhook waits here instead of racing us.
+                txn = PaymentTransaction.objects.select_for_update().get(reference=reference)
+                logger.info(f"[WEBHOOK] Found transaction: {txn.reference} (status={txn.status}, type={txn.transaction_type})")
                 
-                # Cancel any pending downgrade since user has upgraded/changed plan
-                if subscription.has_pending_downgrade():
-                    subscription.cancel_scheduled_downgrade()
-                    logger.info(f"[WEBHOOK] [SUCCESS] Cancelled pending downgrade")
+                # Idempotency guard: if this transaction was already fully applied
+                # (subscription linked + marked SUCCESS), do nothing further.
+                if txn.status == PaymentTransaction.TransactionStatus.SUCCESS and txn.subscription_id:
+                    logger.info(f"[WEBHOOK] [SKIP] Transaction {reference} already fully processed. Ignoring duplicate webhook.")
+                    return
                 
-                subscription.save()
-                logger.info(f"[WEBHOOK] [SUCCESS] Updated EXISTING subscription: {subscription.id}")
-                logger.info(f"[WEBHOOK]   Old plan: {old_plan.name if old_plan else 'None'}")
-                logger.info(f"[WEBHOOK]   New plan: {plan.name}")
+                txn.status = PaymentTransaction.TransactionStatus.SUCCESS
+                txn.paystack_response = data
+                txn.save()
                 
-                # Record history for upgrade/downgrade
-                if is_upgrade or is_downgrade:
-                    change_type = SubscriptionHistory.ChangeType.UPGRADED if is_upgrade else SubscriptionHistory.ChangeType.DOWNGRADED
-                    history = SubscriptionHistory.objects.create(
-                        subscription=subscription,
-                        change_type=change_type,
-                        previous_plan=old_plan,
-                        new_plan=plan,
-                        transaction=transaction,
-                        reason=f'Payment received via webhook for {"upgrade" if is_upgrade else "downgrade"}'
+                company = txn.company
+                plan = txn.plan
+                
+                try:
+                    subscription = CompanySubscription.objects.select_for_update().get(company=company)
+                    is_new_subscription = False
+                    logger.info(f"[WEBHOOK] Found existing subscription: {subscription.id} (current plan: {subscription.plan.name if subscription.plan else 'None'})")
+                except CompanySubscription.DoesNotExist:
+                    subscription = None
+                    is_new_subscription = True
+                    logger.info(f"[WEBHOOK] No existing subscription - will create new")
+                
+                is_upgrade = txn.transaction_type == PaymentTransaction.TransactionType.UPGRADE
+                is_new_sub_type = txn.transaction_type == PaymentTransaction.TransactionType.NEW_SUBSCRIPTION
+                
+                if is_new_subscription:
+                    subscription = CompanySubscription.objects.create(
+                        company=company,
+                        plan=plan,
+                        status=CompanySubscription.SubscriptionStatus.ACTIVE,
+                        start_date=timezone.now()
                     )
-                    logger.info(f"[WEBHOOK] [SUCCESS] Created history record: {history.id} (Type: {change_type})")
-            
-            # Calculate next payment date
-            logger.info(f"[WEBHOOK] Calculating next payment date...")
-            if plan.billing_interval == SubscriptionPlan.BillingInterval.MONTHLY:
-                subscription.next_payment_date = timezone.now() + timedelta(days=30)
-                logger.info(f"[WEBHOOK] Next payment: +30 days (Monthly)")
-            elif plan.billing_interval == SubscriptionPlan.BillingInterval.SEMI_ANNUAL:
-                subscription.next_payment_date = timezone.now() + timedelta(days=180)
-                logger.info(f"[WEBHOOK] Next payment: +180 days (6-Month)")
-            elif plan.billing_interval == SubscriptionPlan.BillingInterval.ANNUAL:
-                subscription.next_payment_date = timezone.now() + timedelta(days=365)
-                logger.info(f"[WEBHOOK] Next payment: +365 days (Annual)")
-            
-            subscription.save()
-            logger.info(f"[WEBHOOK] [SUCCESS] Saved subscription with next payment date: {subscription.next_payment_date}")
-            
-            # Link transaction to subscription if not already linked
-            if not transaction.subscription:
-                transaction.subscription = subscription
-                transaction.save()
-                logger.info(f"[WEBHOOK] [SUCCESS] Linked transaction to subscription: {subscription.id}")
-            else:
-                logger.info(f"[WEBHOOK] Transaction already linked to subscription")
+                    logger.info(f"[WEBHOOK] [SUCCESS] Created NEW subscription: {subscription.id}")
+                else:
+                    old_plan = subscription.plan
+                    subscription.plan = plan
+                    subscription.status = CompanySubscription.SubscriptionStatus.ACTIVE
+                    subscription.start_date = timezone.now()
+                    
+                    # An upgrade supersedes any pending scheduled downgrade.
+                    if subscription.has_pending_downgrade():
+                        subscription.cancel_scheduled_downgrade()
+                        logger.info(f"[WEBHOOK] [SUCCESS] Cancelled pending downgrade")
+                    
+                    subscription.save()
+                    logger.info(f"[WEBHOOK] [SUCCESS] Updated subscription {subscription.id}: {old_plan.name if old_plan else 'None'} -> {plan.name}")
+                    
+                    if is_upgrade:
+                        history = SubscriptionHistory.objects.create(
+                            subscription=subscription,
+                            change_type=SubscriptionHistory.ChangeType.UPGRADED,
+                            previous_plan=old_plan,
+                            new_plan=plan,
+                            transaction=txn,
+                            reason='Payment received via webhook for upgrade'
+                        )
+                        logger.info(f"[WEBHOOK] [SUCCESS] Created history record: {history.id}")
+                
+                # Centralized billing-cycle calculation (single source of truth on the model).
+                subscription.next_payment_date = plan.compute_next_payment_date()
+                subscription.save()
+                logger.info(f"[WEBHOOK] Next payment date: {subscription.next_payment_date}")
+                
+                if not txn.subscription_id:
+                    txn.subscription = subscription
+                    txn.save()
             
             logger.info(f"[WEBHOOK] [COMPLETE] Successfully processed charge.success for {reference}")
-            logger.info(f"[WEBHOOK] END\n")
             
         except PaymentTransaction.DoesNotExist:
             logger.error(f"[WEBHOOK] [ERROR] Transaction not found for reference: {reference}")
-            logger.error(f"[WEBHOOK] END (ERROR)\n")
         except Exception as e:
-            logger.error(f"[WEBHOOK] [ERROR] ERROR processing charge.success: {str(e)}", exc_info=True)
-            logger.error(f"[WEBHOOK] END (ERROR)\n")
+            logger.error(f"[WEBHOOK] [ERROR] Error processing charge.success: {str(e)}", exc_info=True)
     
     def _handle_subscription_create(self, data):
         """Handle subscription creation webhook with detailed logging"""
