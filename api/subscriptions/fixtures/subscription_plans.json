@@ -279,5 +279,28 @@
       "created_at": "2026-06-19T00:00:00Z",
       "updated_at": "2026-06-19T00:00:00Z"
     }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 10,
+    "fields": {
+      "name": "Promotional",
+      "plan_type": "promotional",
+      "billing_interval": "monthly",
+      "description": "This is promotional plan",
+      "features": [
+        "All features unlocked",
+        "Unlimited employees",
+        "Priority support",
+        "Advanced analytics",
+        "API access"
+      ],
+      "max_employees": 1000000,
+      "price": "100.00",
+      "paystack_plan_code": "PLN_wzsyo9fjshios0n",
+      "is_active": true,
+      "created_at": "2026-07-22T09:10:00Z",
+      "updated_at": "2026-07-22T09:18:00Z"
+    }
   }
 ]

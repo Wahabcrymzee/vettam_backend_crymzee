@@ -5,14 +5,17 @@ Demonstrates how to use subscription_plans fixture in tests.
 
 from django.test import TestCase
 from django.contrib.auth import get_user_model
+from unittest.mock import patch
 from rest_framework.test import APITestCase, APIClient
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 
 from api.subscriptions.models import (
     SubscriptionPlan,
     CompanySubscription,
     PaymentTransaction
 )
+from api.subscriptions.serializers import AdminSubscriptionPlanSerializer
 from api.companies.models import Company
 
 User = get_user_model()
@@ -183,6 +186,67 @@ class SubscriptionPlanUpdateTestCase(TestCase):
         self.assertFalse(updated_plan.is_active)
 
 
+class AdminSubscriptionPlanPaystackSyncTestCase(TestCase):
+    """Ensure admin plan updates are mirrored to Paystack."""
+
+    fixtures = ['api/subscriptions/fixtures/subscription_plans.json']
+
+    @patch('api.subscriptions.serializers.PaystackService.update_plan_from_local')
+    def test_admin_update_syncs_paystack_when_plan_fields_change(self, mock_update_plan):
+        mock_update_plan.return_value = {'status': True, 'message': 'ok'}
+
+        plan = SubscriptionPlan.objects.get(name='Basic Monthly')
+        serializer = AdminSubscriptionPlanSerializer(
+            instance=plan,
+            data={
+                'name': 'Basic Monthly Plus',
+                'plan_type': plan.plan_type,
+                'billing_interval': plan.billing_interval,
+                'description': plan.description,
+                'features': plan.features,
+                'max_employees': plan.max_employees,
+                'price': '5500.00',
+                'is_active': plan.is_active,
+            },
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+        serializer.save()
+
+        plan.refresh_from_db()
+        self.assertEqual(plan.name, 'Basic Monthly Plus')
+        self.assertEqual(str(plan.price), '5500.00')
+        mock_update_plan.assert_called_once()
+
+    @patch('api.subscriptions.serializers.PaystackService.update_plan_from_local')
+    def test_admin_update_rolls_back_when_paystack_sync_fails(self, mock_update_plan):
+        mock_update_plan.return_value = {'status': False, 'message': 'Temporary Paystack outage'}
+
+        plan = SubscriptionPlan.objects.get(name='Basic Monthly')
+        original_name = plan.name
+
+        serializer = AdminSubscriptionPlanSerializer(
+            instance=plan,
+            data={
+                'name': 'Basic Monthly New Name',
+                'plan_type': plan.plan_type,
+                'billing_interval': plan.billing_interval,
+                'description': plan.description,
+                'features': plan.features,
+                'max_employees': plan.max_employees,
+                'price': str(plan.price),
+                'is_active': plan.is_active,
+            },
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+        with self.assertRaises(ValidationError):
+            serializer.save()
+
+        plan.refresh_from_db()
+        self.assertEqual(plan.name, original_name)
+
+
 class SubscriptionIntegrationTestCase(TestCase):
     """Integration tests for subscription workflow."""
     
@@ -233,6 +297,48 @@ class SubscriptionIntegrationTestCase(TestCase):
         # 5. Verify transaction
         self.assertEqual(transaction.status, 'success')
         self.assertEqual(transaction.amount, self.plan.price)
+
+
+class PromotionalPlanHierarchyTestCase(TestCase):
+    """Validate promotional plan participates in upgrade/downgrade hierarchy."""
+
+    fixtures = ['api/subscriptions/fixtures/subscription_plans.json']
+
+    def setUp(self):
+        self.promotional = SubscriptionPlan.objects.create(
+            name='Promotional Monthly',
+            plan_type=SubscriptionPlan.PlanType.PROMOTIONAL,
+            billing_interval=SubscriptionPlan.BillingInterval.MONTHLY,
+            description='Temporary all-access promotional plan',
+            features=['All access'],
+            max_employees=999999,
+            price='1.00',
+            paystack_plan_code='PLN_PROMOTIONAL_MONTHLY_TEST',
+            is_active=True,
+        )
+
+    def test_promotional_is_higher_than_enterprise(self):
+        enterprise = SubscriptionPlan.objects.filter(
+            plan_type=SubscriptionPlan.PlanType.ENTERPRISE,
+            billing_interval=SubscriptionPlan.BillingInterval.MONTHLY,
+            is_active=True,
+        ).first()
+        self.assertIsNotNone(enterprise)
+        self.assertEqual(
+            self.promotional.compare_to(enterprise),
+            SubscriptionPlan.PlanChangeType.UPGRADE,
+        )
+
+    def test_enterprise_sees_promotional_as_upgrade_option(self):
+        enterprise = SubscriptionPlan.objects.filter(
+            plan_type=SubscriptionPlan.PlanType.ENTERPRISE,
+            billing_interval=SubscriptionPlan.BillingInterval.MONTHLY,
+            is_active=True,
+        ).first()
+        self.assertIsNotNone(enterprise)
+
+        upgrade_ids = set(SubscriptionPlan.get_upgrade_options(enterprise).values_list('id', flat=True))
+        self.assertIn(self.promotional.id, upgrade_ids)
 
 
 if __name__ == '__main__':

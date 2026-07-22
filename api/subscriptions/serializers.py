@@ -4,6 +4,8 @@ Handles plan management, payment processing, and subscription lifecycle.
 """
 
 from decimal import Decimal
+import logging
+from django.db import transaction
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 
@@ -14,8 +16,10 @@ from api.subscriptions.models import (
     PaymentTransaction,
     SubscriptionHistory
 )
+from api.subscriptions.paystack import PaystackService
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 class SubscriptionPlanSerializer(serializers.ModelSerializer):
@@ -91,7 +95,7 @@ class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
         return value.strip()
 
     def update(self, instance, validated_data):
-        """Override update to handle changes and log them"""
+        """Override update to log changes and keep Paystack plan in sync."""
         changes = {}
         
         # Track what changed
@@ -106,8 +110,35 @@ class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
         # Store changes in context for logging
         if hasattr(self, 'context') and 'request' in self.context:
             self.context['changes'] = changes
-        
-        return super().update(instance, validated_data)
+
+        with transaction.atomic():
+            updated_instance = super().update(instance, validated_data)
+
+            # Keep Paystack in sync only when fields mirrored there are changed.
+            sync_fields = {'name', 'price', 'billing_interval', 'description'}
+            requires_sync = any(field in changes for field in sync_fields)
+            if requires_sync:
+                paystack_service = PaystackService()
+                paystack_response = paystack_service.update_plan_from_local(updated_instance)
+
+                if not paystack_response.get('status'):
+                    error_message = paystack_response.get(
+                        'message',
+                        'Failed to update plan on Paystack',
+                    )
+                    logger.warning(
+                        "Paystack plan update failed for local plan id=%s code=%s: %s",
+                        updated_instance.id,
+                        updated_instance.paystack_plan_code,
+                        error_message,
+                    )
+                    raise serializers.ValidationError({
+                        'paystack': [
+                            f'Plan update was rolled back because Paystack sync failed: {error_message}'
+                        ]
+                    })
+
+        return updated_instance
 
 
 class CompanySubscriptionSerializer(serializers.ModelSerializer):

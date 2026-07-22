@@ -281,6 +281,55 @@ class PaystackAPI:
         except Exception as e:
             logger.error(f"Unexpected error creating plan: {e}")
             return {"status": False, "message": "Plan creation failed"}
+
+    def update_plan(
+        self,
+        plan_code: str,
+        *,
+        name: str,
+        amount: Decimal,
+        interval: str,
+        description: str = "",
+    ) -> Dict:
+        """
+        Update an existing subscription plan on Paystack.
+
+        Args:
+            plan_code: Existing Paystack plan code (e.g. PLN_xxxxxxxxxxxx)
+            name: Plan name
+            amount: Plan amount in Naira
+            interval: Paystack billing interval (monthly, biannually, annually)
+            description: Plan description
+
+        Returns:
+            Dict containing updated plan details
+        """
+        payload = {
+            "name": name,
+            "amount": int(amount * 100),  # Convert to kobo
+            "interval": interval,
+            "description": description or "",
+        }
+
+        try:
+            response = requests.put(
+                f"{PAYSTACK_BASE_URL}/plan/{plan_code}",
+                headers=self.headers,
+                json=payload,
+                timeout=30,
+            )
+            response.raise_for_status()
+            result = response.json()
+
+            logger.info(f"Paystack plan updated: {plan_code}")
+            return result
+
+        except requests.exceptions.RequestException as e:
+            logger.error(f"Failed to update plan {plan_code}: {e}")
+            return {"status": False, "message": str(e)}
+        except Exception as e:
+            logger.error(f"Unexpected error updating plan {plan_code}: {e}")
+            return {"status": False, "message": "Plan update failed"}
     
     def create_customer(self, email: str, first_name: str = "", last_name: str = "") -> Dict:
         """
@@ -457,3 +506,34 @@ class PaystackService:
                 logger.info(f"Plan {local_plan} synced with Paystack")
         
         return True
+
+    @staticmethod
+    def _map_billing_interval_to_paystack(interval: str) -> str:
+        """Map local billing interval values to Paystack interval values."""
+        mapping = {
+            "monthly": "monthly",
+            "semi_annual": "biannually",
+            "annual": "annually",
+        }
+        return mapping.get(interval, "monthly")
+
+    def update_plan_from_local(self, plan) -> Dict:
+        """
+        Push local `SubscriptionPlan` edits to the corresponding Paystack plan.
+
+        Expects `plan.paystack_plan_code` to be present.
+        """
+        if not plan.paystack_plan_code:
+            return {
+                "status": False,
+                "message": "Local plan has no paystack_plan_code configured",
+            }
+
+        paystack_interval = self._map_billing_interval_to_paystack(plan.billing_interval)
+        return self.api.update_plan(
+            plan_code=plan.paystack_plan_code,
+            name=plan.name,
+            amount=plan.price,
+            interval=paystack_interval,
+            description=plan.description or "",
+        )

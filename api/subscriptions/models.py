@@ -18,6 +18,7 @@ class SubscriptionPlan(BaseModel):
     """
     
     class PlanType(models.TextChoices):
+        PROMOTIONAL = "promotional", _("Promotional")
         FREE = "free", _("Free")
         BASIC = "basic", _("Basic")
         PROFESSIONAL = "professional", _("Professional") 
@@ -74,7 +75,8 @@ class SubscriptionPlan(BaseModel):
             self.PlanType.FREE: 0,
             self.PlanType.BASIC: 1,
             self.PlanType.PROFESSIONAL: 2,
-            self.PlanType.ENTERPRISE: 3
+            self.PlanType.ENTERPRISE: 3,
+            self.PlanType.PROMOTIONAL: 4,
         }
         return hierarchy.get(self.plan_type, 0)
     
@@ -181,7 +183,8 @@ class SubscriptionPlan(BaseModel):
             (cls.PlanType.FREE, 0),
             (cls.PlanType.BASIC, 1), 
             (cls.PlanType.PROFESSIONAL, 2),
-            (cls.PlanType.ENTERPRISE, 3)
+            (cls.PlanType.ENTERPRISE, 3),
+            (cls.PlanType.PROMOTIONAL, 4),
         ]:
             if level > current_level:
                 upgrade_plan_types.append(plan_type)
@@ -204,7 +207,8 @@ class SubscriptionPlan(BaseModel):
             (cls.PlanType.FREE, 0),
             (cls.PlanType.BASIC, 1),
             (cls.PlanType.PROFESSIONAL, 2),
-            (cls.PlanType.ENTERPRISE, 3)
+            (cls.PlanType.ENTERPRISE, 3),
+            (cls.PlanType.PROMOTIONAL, 4),
         ]:
             if level < current_level:
                 downgrade_plan_types.append(plan_type)
