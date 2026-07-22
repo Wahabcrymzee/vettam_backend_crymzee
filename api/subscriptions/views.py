@@ -67,6 +67,12 @@ class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMix
         """Get all active subscription plans"""
         return SubscriptionPlan.objects.filter(is_active=True).order_by('plan_type', 'billing_interval')
 
+    def list(self, request, *args, **kwargs):
+        """Return all active plans without pagination for admin and employer listing endpoints."""
+        queryset = self.filter_queryset(self.get_queryset())
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
+
     def get_serializer_class(self):
         """Use different serializers based on action and permissions"""
         if self.action in ['create', 'update', 'partial_update'] and self.request.user.is_staff:
