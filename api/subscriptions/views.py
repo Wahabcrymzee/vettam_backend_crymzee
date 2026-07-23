@@ -64,8 +64,18 @@ class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMix
     ordering = ['plan_type', 'billing_interval']
 
     def get_queryset(self):
-        """Get all active subscription plans"""
-        return SubscriptionPlan.objects.filter(is_active=True).order_by('plan_type', 'billing_interval')
+        """Get plans for the current action.
+
+        - list/retrieve: return all plans so clients can see active and inactive states.
+        - admin mutations: allow fetching inactive plans so they can be reactivated.
+        - other actions: keep active-only behavior for plan selection flows.
+        """
+        queryset = SubscriptionPlan.objects.all().order_by('plan_type', 'billing_interval')
+        if self.action in ['list', 'retrieve']:
+            return queryset
+        if self.action in ['update', 'partial_update', 'destroy'] and self.request.user.is_staff:
+            return queryset
+        return queryset.filter(is_active=True)
 
     def list(self, request, *args, **kwargs):
         """Return all active plans without pagination for admin and employer listing endpoints."""
