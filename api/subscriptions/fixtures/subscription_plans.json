@@ -39,7 +39,7 @@
         "Mobile app access"
       ],
       "max_employees": 10,
-      "price": "5000.00",
+      "price": "25000.00",
       "paystack_plan_code": "PLN_mkxg5nna74xom8o",
       "is_active": true,
       "created_at": "2026-06-19T00:00:00Z",
@@ -63,7 +63,7 @@
         "Mobile app access"
       ],
       "max_employees": 10,
-      "price": "28500.00",
+      "price": "140000.00",
       "paystack_plan_code": "PLN_z3fmvis266wdzam",
       "is_active": true,
       "created_at": "2026-06-19T00:00:00Z",
@@ -87,7 +87,7 @@
         "Mobile app access"
       ],
       "max_employees": 10,
-      "price": "54000.00",
+      "price": "275000.00",
       "paystack_plan_code": "PLN_4g18tvk46dymp9n",
       "is_active": true,
       "created_at": "2026-06-19T00:00:00Z",
@@ -115,7 +115,7 @@
         "Custom employee fields"
       ],
       "max_employees": 50,
-      "price": "15000.00",
+      "price": "35000.00",
       "paystack_plan_code": "PLN_fp65d3vaectthuv",
       "is_active": true,
       "created_at": "2026-06-19T00:00:00Z",
@@ -143,7 +143,7 @@
         "Custom employee fields"
       ],
       "max_employees": 50,
-      "price": "85500.00",
+      "price": "210000.00",
       "paystack_plan_code": "PLN_3lifv8i8ay6v78k",
       "is_active": true,
       "created_at": "2026-06-19T00:00:00Z",
@@ -171,7 +171,7 @@
         "Custom employee fields"
       ],
       "max_employees": 50,
-      "price": "162000.00",
+      "price": "400000.00",
       "paystack_plan_code": "PLN_5nhrb4msrfqzz8k",
       "is_active": true,
       "created_at": "2026-06-19T00:00:00Z",
@@ -239,7 +239,7 @@
         "Custom branding"
       ],
       "max_employees": 999999,
-      "price": "285000.00",
+      "price": "290000.00",
       "paystack_plan_code": "PLN_fvttqx8x0oy7amf",
       "is_active": true,
       "created_at": "2026-06-19T00:00:00Z",
@@ -273,7 +273,7 @@
         "Custom branding"
       ],
       "max_employees": 999999,
-      "price": "540000.00",
+      "price": "580000.00",
       "paystack_plan_code": "PLN_enterprise_annual",
       "is_active": true,
       "created_at": "2026-06-19T00:00:00Z",
@@ -284,7 +284,7 @@
     "model": "subscriptions.subscriptionplan",
     "pk": 10,
     "fields": {
-      "name": "Promotional",
+      "name": "Promotional Monthly",
       "plan_type": "promotional",
       "billing_interval": "monthly",
       "description": "This is promotional plan",
@@ -296,8 +296,54 @@
         "API access"
       ],
       "max_employees": 1000000,
-      "price": "100.00",
+      "price": "10000.00",
       "paystack_plan_code": "PLN_wzsyo9fjshios0n",
+      "is_active": true,
+      "created_at": "2026-07-22T09:10:00Z",
+      "updated_at": "2026-07-22T09:18:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 11,
+    "fields": {
+      "name": "Promotional 6-Month",
+      "plan_type": "promotional",
+      "billing_interval": "semi_annual",
+      "description": "This is promotional plan",
+      "features": [
+        "All features unlocked",
+        "Unlimited employees",
+        "Priority support",
+        "Advanced analytics",
+        "API access"
+      ],
+      "max_employees": 1000000,
+      "price": "60000.00",
+      "paystack_plan_code": "PLN_ktoqimafjq75zxv",
+      "is_active": true,
+      "created_at": "2026-07-22T09:10:00Z",
+      "updated_at": "2026-07-22T09:18:00Z"
+    }
+  },
+  {
+    "model": "subscriptions.subscriptionplan",
+    "pk": 12,
+    "fields": {
+      "name": "Promotional Annual",
+      "plan_type": "promotional",
+      "billing_interval": "annual",
+      "description": "This is promotional plan",
+      "features": [
+        "All features unlocked",
+        "Unlimited employees",
+        "Priority support",
+        "Advanced analytics",
+        "API access"
+      ],
+      "max_employees": 1000000,
+      "price": "120000.00",
+      "paystack_plan_code": "PLN_ov53umcj00ktcna",
       "is_active": true,
       "created_at": "2026-07-22T09:10:00Z",
       "updated_at": "2026-07-22T09:18:00Z"
