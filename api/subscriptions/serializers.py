@@ -116,13 +116,21 @@ class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
 
             # Keep Paystack in sync only when fields mirrored there are changed.
             sync_fields = {'name', 'price', 'billing_interval', 'description'}
-            requires_sync = any(field in changes for field in sync_fields)
+            changed_sync_fields = {
+                field: changes[field]
+                for field in sync_fields
+                if field in changes
+            }
+            requires_sync = bool(changed_sync_fields)
             if requires_sync:
                 paystack_service = PaystackService()
-                paystack_response = paystack_service.update_plan_from_local(updated_instance)
+                paystack_response = paystack_service.update_plan_from_local(
+                    updated_instance,
+                    changed_fields=changed_sync_fields,
+                )
 
                 if not paystack_response.get('status'):
-                    error_message = paystack_response.get(
+                    error_message = paystack_response.get('details') or paystack_response.get(
                         'message',
                         'Failed to update plan on Paystack',
                     )

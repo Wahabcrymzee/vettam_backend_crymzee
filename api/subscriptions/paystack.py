@@ -31,6 +31,13 @@ class PaystackAPI:
             "Authorization": f"Bearer {self.secret_key}",
             "Content-Type": "application/json",
         }
+
+    @staticmethod
+    def _normalize_identifier(value: Optional[str]) -> str:
+        """Trim whitespace and stray quotes from externally managed identifiers."""
+        if not value:
+            return ""
+        return value.strip().strip('"').strip("'")
     
     def initialize_transaction(
         self, 
@@ -153,6 +160,8 @@ class PaystackAPI:
         Returns:
             Dict containing subscription details
         """
+        subscription_code = self._normalize_identifier(subscription_code)
+
         try:
             response = requests.get(
                 f"{PAYSTACK_BASE_URL}/subscription/{subscription_code}",
@@ -183,6 +192,9 @@ class PaystackAPI:
         Returns:
             Dict containing cancellation response
         """
+        subscription_code = self._normalize_identifier(subscription_code)
+        email_token = self._normalize_identifier(email_token)
+
         payload = {
             "code": subscription_code,
             "token": email_token,
@@ -286,10 +298,10 @@ class PaystackAPI:
         self,
         plan_code: str,
         *,
-        name: str,
-        amount: Decimal,
-        interval: str,
-        description: str = "",
+        name: Optional[str] = None,
+        amount: Optional[Decimal] = None,
+        interval: Optional[str] = None,
+        description: Optional[str] = None,
     ) -> Dict:
         """
         Update an existing subscription plan on Paystack.
@@ -304,12 +316,20 @@ class PaystackAPI:
         Returns:
             Dict containing updated plan details
         """
-        payload = {
-            "name": name,
-            "amount": int(amount * 100),  # Convert to kobo
-            "interval": interval,
-            "description": description or "",
-        }
+        plan_code = self._normalize_identifier(plan_code)
+
+        payload = {}
+        if name is not None:
+            payload["name"] = name
+        if amount is not None:
+            payload["amount"] = int(amount * 100)  # Convert to kobo
+        if interval is not None:
+            payload["interval"] = interval
+        if description is not None:
+            payload["description"] = description or ""
+
+        if not payload:
+            return {"status": True, "message": "No Paystack fields changed"}
 
         try:
             response = requests.put(
@@ -324,6 +344,20 @@ class PaystackAPI:
             logger.info(f"Paystack plan updated: {plan_code}")
             return result
 
+        except requests.exceptions.HTTPError as e:
+            response_text = e.response.text if e.response is not None else ""
+            logger.error(
+                "Failed to update plan %s: %s - %s",
+                plan_code,
+                e.response.status_code if e.response is not None else "HTTP_ERROR",
+                response_text,
+            )
+            return {
+                "status": False,
+                "message": f"Paystack API error: {e.response.status_code}" if e.response is not None else str(e),
+                "error": "HTTP_ERROR",
+                "details": response_text,
+            }
         except requests.exceptions.RequestException as e:
             logger.error(f"Failed to update plan {plan_code}: {e}")
             return {"status": False, "message": str(e)}
@@ -517,7 +551,7 @@ class PaystackService:
         }
         return mapping.get(interval, "monthly")
 
-    def update_plan_from_local(self, plan) -> Dict:
+    def update_plan_from_local(self, plan, changed_fields: Optional[dict] = None) -> Dict:
         """
         Push local `SubscriptionPlan` edits to the corresponding Paystack plan.
 
@@ -529,11 +563,19 @@ class PaystackService:
                 "message": "Local plan has no paystack_plan_code configured",
             }
 
-        paystack_interval = self._map_billing_interval_to_paystack(plan.billing_interval)
+        changed_fields = changed_fields or {}
+        payload = {}
+
+        if 'name' in changed_fields:
+            payload['name'] = plan.name
+        if 'price' in changed_fields:
+            payload['amount'] = plan.price
+        if 'billing_interval' in changed_fields:
+            payload['interval'] = self._map_billing_interval_to_paystack(plan.billing_interval)
+        if 'description' in changed_fields:
+            payload['description'] = plan.description or ""
+
         return self.api.update_plan(
             plan_code=plan.paystack_plan_code,
-            name=plan.name,
-            amount=plan.price,
-            interval=paystack_interval,
-            description=plan.description or "",
+            **payload,
         )

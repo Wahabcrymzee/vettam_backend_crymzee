@@ -217,6 +217,8 @@ class AdminSubscriptionPlanPaystackSyncTestCase(TestCase):
         self.assertEqual(plan.name, 'Basic Monthly Plus')
         self.assertEqual(str(plan.price), '5500.00')
         mock_update_plan.assert_called_once()
+        _, kwargs = mock_update_plan.call_args
+        self.assertEqual(set(kwargs['changed_fields'].keys()), {'name', 'price'})
 
     @patch('api.subscriptions.serializers.PaystackService.update_plan_from_local')
     def test_admin_update_rolls_back_when_paystack_sync_fails(self, mock_update_plan):
@@ -245,6 +247,32 @@ class AdminSubscriptionPlanPaystackSyncTestCase(TestCase):
 
         plan.refresh_from_db()
         self.assertEqual(plan.name, original_name)
+
+    @patch('api.subscriptions.serializers.PaystackService.update_plan_from_local')
+    def test_admin_update_skips_paystack_for_non_paystack_fields(self, mock_update_plan):
+        mock_update_plan.return_value = {'status': True, 'message': 'ok'}
+
+        plan = SubscriptionPlan.objects.get(name='Basic Monthly')
+        serializer = AdminSubscriptionPlanSerializer(
+            instance=plan,
+            data={
+                'name': plan.name,
+                'plan_type': plan.plan_type,
+                'billing_interval': plan.billing_interval,
+                'description': plan.description,
+                'features': plan.features,
+                'max_employees': plan.max_employees + 5,
+                'price': str(plan.price),
+                'is_active': plan.is_active,
+            },
+        )
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+        serializer.save()
+
+        plan.refresh_from_db()
+        self.assertEqual(plan.max_employees, 15)
+        mock_update_plan.assert_not_called()
 
 
 class SubscriptionIntegrationTestCase(TestCase):
