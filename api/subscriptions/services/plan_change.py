@@ -123,6 +123,28 @@ def _guard_employee_limit(subscription: CompanySubscription, new_plan: Subscript
         )
 
 
+def _guard_promotional_capacity(subscription: CompanySubscription, new_plan: SubscriptionPlan) -> None:
+    """Block switching into promotional plans once global cap is reached."""
+    if new_plan.plan_type != SubscriptionPlan.PlanType.PROMOTIONAL:
+        return
+
+    if SubscriptionPlan.can_company_subscribe_promotional(subscription.company_id):
+        return
+
+    taken = SubscriptionPlan.get_promotional_taken_count()
+    limit = SubscriptionPlan.get_promotional_limit()
+    raise PlanChangeError(
+        code="promotional_limit_reached",
+        message="Promotional plan is no longer available. Limit has been reached.",
+        extra={
+            "promotional_subscriptions_taken": taken,
+            "promotional_max_subscriptions": limit,
+            "promotional_remaining_slots": max(limit - taken, 0),
+        },
+        http_status=400,
+    )
+
+
 def change_subscription_plan(
     *,
     subscription_id: int,
@@ -158,6 +180,7 @@ def change_subscription_plan(
             )
 
         _guard_employee_limit(subscription, new_plan)
+        _guard_promotional_capacity(subscription, new_plan)
         _expire_stale_pending_transactions(subscription)
 
         decision = new_plan.compare_to(current_plan)

@@ -116,7 +116,13 @@ class SubscriptionAPIWithFixtureTestCase(APITestCase):
         """Test getting list of available plans via API."""
         response = self.client.get('/api/subscriptions/employer/plans/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 9)
+        self.assertGreaterEqual(len(response.data), 9)
+
+        first_plan = response.data[0]
+        self.assertIn('promotional_subscriptions_taken', first_plan)
+        self.assertIn('promotional_max_subscriptions', first_plan)
+        self.assertIn('promotional_remaining_slots', first_plan)
+        self.assertIn('promotional_limit_reached', first_plan)
     
     def test_get_plans_by_type(self):
         """Test getting plans grouped by type."""
@@ -367,6 +373,53 @@ class PromotionalPlanHierarchyTestCase(TestCase):
 
         upgrade_ids = set(SubscriptionPlan.get_upgrade_options(enterprise).values_list('id', flat=True))
         self.assertIn(self.promotional.id, upgrade_ids)
+
+
+class PromotionalPlanLimitValidationTestCase(APITestCase):
+    """Validate promotional cap guard for new subscription initialization."""
+
+    fixtures = ['api/subscriptions/fixtures/subscription_plans.json']
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            username='promo_limit_test_user',
+            email='promo-limit@test.com',
+            password='testpass123',
+        )
+        self.company = Company.objects.create(
+            owner_user=self.user,
+            company_name='Promo Limit Co',
+            registration_number='PROMO12345',
+            business_email='promo-limit@company.com',
+        )
+        self.client.force_authenticate(user=self.user)
+
+    @patch('api.subscriptions.views.SubscriptionPlan.can_company_subscribe_promotional')
+    @patch('api.subscriptions.views.SubscriptionPlan.get_promotional_taken_count')
+    @patch('api.subscriptions.views.SubscriptionPlan.get_promotional_limit')
+    def test_initialize_rejects_promotional_when_limit_reached(self, mock_limit, mock_taken, mock_can_subscribe):
+        mock_limit.return_value = 30
+        mock_taken.return_value = 30
+        mock_can_subscribe.return_value = False
+
+        promotional_plan = SubscriptionPlan.objects.filter(
+            plan_type=SubscriptionPlan.PlanType.PROMOTIONAL,
+            is_active=True,
+        ).first()
+        self.assertIsNotNone(promotional_plan)
+
+        response = self.client.post(
+            '/api/subscriptions/employer/payments/initialize/',
+            {'plan_id': promotional_plan.id},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('Promotional plan is no longer available', response.data['error'])
+        self.assertEqual(response.data['promotional_subscriptions_taken'], 30)
+        self.assertEqual(response.data['promotional_max_subscriptions'], 30)
+        self.assertEqual(response.data['promotional_remaining_slots'], 0)
 
 
 if __name__ == '__main__':

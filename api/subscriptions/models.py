@@ -2,6 +2,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import models
+from django.conf import settings
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.contrib.auth import get_user_model
@@ -68,6 +69,47 @@ class SubscriptionPlan(BaseModel):
     def display_price(self):
         """Format price for display"""
         return f"₦{self.price:,.2f}"
+
+    @classmethod
+    def get_promotional_limit(cls):
+        """Maximum number of unique companies allowed to claim promotional plans."""
+        return int(getattr(settings, "PROMOTIONAL_PLAN_MAX_SUBSCRIPTIONS", 30))
+
+    @classmethod
+    def get_promotional_taken_count(cls):
+        """Count unique companies that have successfully paid for any promotional plan."""
+        return (
+            PaymentTransaction.objects.filter(
+                status=PaymentTransaction.TransactionStatus.SUCCESS,
+                plan__plan_type=cls.PlanType.PROMOTIONAL,
+            )
+            .values("company_id")
+            .distinct()
+            .count()
+        )
+
+    @classmethod
+    def company_has_promotional_access(cls, company_id):
+        """Whether a company has already claimed promotional access historically."""
+        return PaymentTransaction.objects.filter(
+            status=PaymentTransaction.TransactionStatus.SUCCESS,
+            plan__plan_type=cls.PlanType.PROMOTIONAL,
+            company_id=company_id,
+        ).exists()
+
+    @classmethod
+    def get_promotional_remaining_slots(cls):
+        """How many promotional slots are still available globally."""
+        limit = cls.get_promotional_limit()
+        taken = cls.get_promotional_taken_count()
+        return max(limit - taken, 0)
+
+    @classmethod
+    def can_company_subscribe_promotional(cls, company_id):
+        """Check if company can newly claim promotional access under configured cap."""
+        if cls.company_has_promotional_access(company_id):
+            return True
+        return cls.get_promotional_taken_count() < cls.get_promotional_limit()
     
     def get_plan_hierarchy_level(self):
         """Get the hierarchy level of this plan type (lower number = lower tier)"""

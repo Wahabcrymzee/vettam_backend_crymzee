@@ -30,6 +30,10 @@ class SubscriptionPlanSerializer(serializers.ModelSerializer):
     display_price = serializers.ReadOnlyField()
     plan_type_display = serializers.CharField(source='get_plan_type_display', read_only=True)
     billing_interval_display = serializers.CharField(source='get_billing_interval_display', read_only=True)
+    promotional_subscriptions_taken = serializers.SerializerMethodField()
+    promotional_max_subscriptions = serializers.SerializerMethodField()
+    promotional_remaining_slots = serializers.SerializerMethodField()
+    promotional_limit_reached = serializers.SerializerMethodField()
     
     class Meta:
         model = SubscriptionPlan
@@ -38,9 +42,37 @@ class SubscriptionPlanSerializer(serializers.ModelSerializer):
             'billing_interval', 'billing_interval_display',
             'description', 'features', 'max_employees', 
             'price', 'display_price', 'is_active', 
+            'promotional_subscriptions_taken', 'promotional_max_subscriptions',
+            'promotional_remaining_slots', 'promotional_limit_reached',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def _promo_stats(self):
+        stats = self.context.get('promotional_stats')
+        if stats is None:
+            taken = SubscriptionPlan.get_promotional_taken_count()
+            limit = SubscriptionPlan.get_promotional_limit()
+            remaining = max(limit - taken, 0)
+            stats = {
+                'taken': taken,
+                'limit': limit,
+                'remaining': remaining,
+                'reached': taken >= limit,
+            }
+        return stats
+
+    def get_promotional_subscriptions_taken(self, obj):
+        return self._promo_stats()['taken']
+
+    def get_promotional_max_subscriptions(self, obj):
+        return self._promo_stats()['limit']
+
+    def get_promotional_remaining_slots(self, obj):
+        return self._promo_stats()['remaining']
+
+    def get_promotional_limit_reached(self, obj):
+        return self._promo_stats()['reached']
 
 
 class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
@@ -51,6 +83,10 @@ class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
     display_price = serializers.ReadOnlyField()
     plan_type_display = serializers.CharField(source='get_plan_type_display', read_only=True)
     billing_interval_display = serializers.CharField(source='get_billing_interval_display', read_only=True)
+    promotional_subscriptions_taken = serializers.SerializerMethodField()
+    promotional_max_subscriptions = serializers.SerializerMethodField()
+    promotional_remaining_slots = serializers.SerializerMethodField()
+    promotional_limit_reached = serializers.SerializerMethodField()
     
     class Meta:
         model = SubscriptionPlan
@@ -58,9 +94,37 @@ class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
             'id', 'name', 'plan_type', 'plan_type_display', 'billing_interval', 'billing_interval_display',
             'description', 'features', 'max_employees', 
             'price', 'display_price', 'paystack_plan_code',
+            'promotional_subscriptions_taken', 'promotional_max_subscriptions',
+            'promotional_remaining_slots', 'promotional_limit_reached',
             'is_active', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'paystack_plan_code']
+
+    def _promo_stats(self):
+        stats = self.context.get('promotional_stats')
+        if stats is None:
+            taken = SubscriptionPlan.get_promotional_taken_count()
+            limit = SubscriptionPlan.get_promotional_limit()
+            remaining = max(limit - taken, 0)
+            stats = {
+                'taken': taken,
+                'limit': limit,
+                'remaining': remaining,
+                'reached': taken >= limit,
+            }
+        return stats
+
+    def get_promotional_subscriptions_taken(self, obj):
+        return self._promo_stats()['taken']
+
+    def get_promotional_max_subscriptions(self, obj):
+        return self._promo_stats()['limit']
+
+    def get_promotional_remaining_slots(self, obj):
+        return self._promo_stats()['remaining']
+
+    def get_promotional_limit_reached(self, obj):
+        return self._promo_stats()['reached']
     
     def validate_price(self, value):
         """Validate that price is positive"""

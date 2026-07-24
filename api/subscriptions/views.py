@@ -52,6 +52,19 @@ from api.subscriptions.services.plan_change import change_subscription_plan, Pla
 logger = logging.getLogger(__name__)
 
 
+def _promotional_cap_payload():
+    """Reusable payload for frontend visibility and validation responses."""
+    taken = SubscriptionPlan.get_promotional_taken_count()
+    limit = SubscriptionPlan.get_promotional_limit()
+    remaining = max(limit - taken, 0)
+    return {
+        'taken': taken,
+        'limit': limit,
+        'remaining': remaining,
+        'reached': taken >= limit,
+    }
+
+
 class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMixin, UpdateModelMixin, DestroyModelMixin, GenericDotsViewSet):
     """
     ViewSet for subscription plans.
@@ -78,9 +91,13 @@ class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMix
         return queryset.filter(is_active=True)
 
     def list(self, request, *args, **kwargs):
-        """Return all active plans without pagination for admin and employer listing endpoints."""
+        """Return all plans without pagination for admin and employer listing endpoints."""
         queryset = self.filter_queryset(self.get_queryset())
-        serializer = self.get_serializer(queryset, many=True)
+        serializer = self.get_serializer(
+            queryset,
+            many=True,
+            context={**self.get_serializer_context(), 'promotional_stats': _promotional_cap_payload()},
+        )
         return Response(serializer.data)
 
     def get_serializer_class(self):
@@ -464,6 +481,16 @@ class PaymentViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet):
             id=serializer.validated_data['plan_id'],
             is_active=True
         )
+
+        if plan.plan_type == SubscriptionPlan.PlanType.PROMOTIONAL:
+            if not SubscriptionPlan.can_company_subscribe_promotional(company.id):
+                promo = _promotional_cap_payload()
+                return Response({
+                    'error': 'Promotional plan is no longer available. Limit has been reached.',
+                    'promotional_subscriptions_taken': promo['taken'],
+                    'promotional_max_subscriptions': promo['limit'],
+                    'promotional_remaining_slots': promo['remaining'],
+                }, status=status.HTTP_400_BAD_REQUEST)
         
         # Check if company already has an active subscription
         try:
@@ -561,6 +588,18 @@ class PaymentViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet):
         
         # Payment successful - activate subscription
         with transaction.atomic():
+            if payment_transaction.plan and payment_transaction.plan.plan_type == SubscriptionPlan.PlanType.PROMOTIONAL:
+                if not SubscriptionPlan.can_company_subscribe_promotional(company.id):
+                    payment_transaction.status = PaymentTransaction.TransactionStatus.FAILED
+                    payment_transaction.save(update_fields=['status', 'updated_at'])
+                    promo = _promotional_cap_payload()
+                    return Response({
+                        'error': 'Promotional plan limit has been reached.',
+                        'promotional_subscriptions_taken': promo['taken'],
+                        'promotional_max_subscriptions': promo['limit'],
+                        'promotional_remaining_slots': promo['remaining'],
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
             payment_transaction.status = PaymentTransaction.TransactionStatus.SUCCESS
             payment_transaction.paystack_response = verify_response['data']
             payment_transaction.save()
@@ -722,6 +761,18 @@ class PaystackWebhookViewSet(viewsets.ViewSet):
                 
                 company = txn.company
                 plan = txn.plan
+
+                if plan and plan.plan_type == SubscriptionPlan.PlanType.PROMOTIONAL:
+                    if not SubscriptionPlan.can_company_subscribe_promotional(company.id):
+                        txn.status = PaymentTransaction.TransactionStatus.FAILED
+                        txn.save(update_fields=['status', 'updated_at'])
+                        logger.warning(
+                            "[WEBHOOK] Promotional limit reached; rejecting reference=%s company=%s plan=%s",
+                            reference,
+                            company.id,
+                            plan.id,
+                        )
+                        return
                 
                 try:
                     subscription = CompanySubscription.objects.select_for_update().get(company=company)

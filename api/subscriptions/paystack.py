@@ -331,6 +331,15 @@ class PaystackAPI:
         if not payload:
             return {"status": True, "message": "No Paystack fields changed"}
 
+        existing_plan = self.get_plan(plan_code)
+        if not existing_plan.get("status"):
+            return {
+                "status": False,
+                "message": "Paystack plan code could not be found in the current Paystack integration.",
+                "error": "INVALID_PLAN_CODE",
+                "details": existing_plan.get("message") or existing_plan.get("details") or existing_plan,
+            }
+
         try:
             response = requests.put(
                 f"{PAYSTACK_BASE_URL}/plan/{plan_code}",
@@ -364,6 +373,33 @@ class PaystackAPI:
         except Exception as e:
             logger.error(f"Unexpected error updating plan {plan_code}: {e}")
             return {"status": False, "message": "Plan update failed"}
+
+    def get_plan(self, plan_code: str) -> Dict:
+        """Fetch a Paystack plan by its code, used as a preflight check before update."""
+        plan_code = self._normalize_identifier(plan_code)
+
+        try:
+            response = requests.get(
+                f"{PAYSTACK_BASE_URL}/plan/{plan_code}",
+                headers=self.headers,
+                timeout=30,
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            response_text = getattr(getattr(e, "response", None), "text", "")
+            logger.error(
+                "Failed to fetch plan %s before update: %s - %s",
+                plan_code,
+                getattr(getattr(e, "response", None), "status_code", "HTTP_ERROR"),
+                response_text,
+            )
+            return {
+                "status": False,
+                "message": f"Paystack API error: {getattr(getattr(e, 'response', None), 'status_code', '')}".strip(),
+                "error": "HTTP_ERROR",
+                "details": response_text,
+            }
     
     def create_customer(self, email: str, first_name: str = "", last_name: str = "") -> Dict:
         """
