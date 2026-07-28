@@ -301,6 +301,7 @@ CHANNEL_LAYERS = {
 PAYSTACK_SECRET_KEY = os.getenv('PAYSTACK_SECRET_KEY')
 PAYSTACK_PUBLIC_KEY = os.getenv('PAYSTACK_PUBLIC_KEY')
 PAYSTACK_WEBHOOK_ENDPOINT = os.getenv('PAYSTACK_WEBHOOK_ENDPOINT', '/api/subscriptions/webhook/')
+PAYSTACK_ALLOWED_CHANNELS = os.getenv('PAYSTACK_ALLOWED_CHANNELS', 'card')
 
 # Subscription Settings
 SUBSCRIPTION_SETTINGS = {
@@ -384,6 +385,11 @@ SUBSCRIPTION_PENDING_PAYMENT_TIMEOUT_MINUTES = int(
 PROMOTIONAL_PLAN_MAX_SUBSCRIPTIONS = int(
     os.getenv('PROMOTIONAL_PLAN_MAX_SUBSCRIPTIONS', '30')
 )
+TRIAL_PERIOD_DAYS = int(os.getenv('TRIAL_PERIOD_DAYS', '30'))
+TRIAL_AUTHORIZATION_SETUP_AMOUNT_NAIRA = os.getenv('TRIAL_AUTHORIZATION_SETUP_AMOUNT_NAIRA', '0')
+TRIAL_PAYMENT_RETRY_LIMIT = int(os.getenv('TRIAL_PAYMENT_RETRY_LIMIT', '3'))
+TRIAL_PAYMENT_RETRY_INTERVAL_HOURS = int(os.getenv('TRIAL_PAYMENT_RETRY_INTERVAL_HOURS', '24'))
+TRIAL_BILLING_HOUR = int(os.getenv('TRIAL_BILLING_HOUR', '2'))
 
 CELERY_BEAT_SCHEDULE = {
     'check-reviews-due': {
@@ -401,5 +407,9 @@ CELERY_BEAT_SCHEDULE = {
     'process-pending-downgrades': {
         'task': 'api.subscriptions.tasks.process_pending_downgrades_task',
         'schedule': crontab(hour=PENDING_DOWNGRADE_HOUR, minute=0),
+    },
+    'process-trial-subscriptions': {
+        'task': 'api.subscriptions.tasks.check_trial_subscriptions_task',
+        'schedule': crontab(hour=TRIAL_BILLING_HOUR, minute=0),
     },
 }

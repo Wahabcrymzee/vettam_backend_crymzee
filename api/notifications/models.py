@@ -27,6 +27,11 @@ class Notification(models.Model):
         SUBSCRIPTION_UPGRADED = "subscription_upgraded", "Subscription Upgraded"
         SUBSCRIPTION_DOWNGRADED = "subscription_downgraded", "Subscription Downgraded"
         SUBSCRIPTION_CANCELLED = "subscription_cancelled", "Subscription Cancelled"
+        TRIAL_STARTED = "trial_started", "Trial Started"
+        TRIAL_ENDING = "trial_ending", "Trial Ending Soon"
+        TRIAL_EXPIRED = "trial_expired", "Trial Expired"
+        TRIAL_PAYMENT_SUCCESS = "trial_payment_success", "Trial Payment Successful"
+        TRIAL_PAYMENT_FAILED = "trial_payment_failed", "Trial Payment Failed"
         
         # Employee notifications
         EMPLOYEE_ADDED = "employee_added", "Employee Added"
@@ -54,6 +59,11 @@ class Notification(models.Model):
         NotificationType.SUBSCRIPTION_UPGRADED,
         NotificationType.SUBSCRIPTION_DOWNGRADED,
         NotificationType.SUBSCRIPTION_CANCELLED,
+        NotificationType.TRIAL_STARTED,
+        NotificationType.TRIAL_ENDING,
+        NotificationType.TRIAL_EXPIRED,
+        NotificationType.TRIAL_PAYMENT_SUCCESS,
+        NotificationType.TRIAL_PAYMENT_FAILED,
     )
     EMPLOYEE_STAT_TYPES = (
         NotificationType.EMPLOYEE_ADDED,
