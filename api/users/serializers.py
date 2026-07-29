@@ -61,22 +61,28 @@ class ReturnUserSerializer(serializers.ModelSerializer):
     def get_subscription(self, obj):
         """Get current subscription if user is an employer"""
         if obj.role == User.Role.EMPLOYER:
-            try:
-                company = obj.companies.first()
-                if company and hasattr(company, 'subscription'):
-                    subscription = company.subscription
-                    return {
-                        'id': subscription.id,
-                        'plan_name': subscription.plan.name,
-                        'plan_type': subscription.plan.plan_type,
-                        'billing_interval': subscription.plan.billing_interval,
-                        'max_employees': subscription.plan.max_employees,
-                        'status': subscription.status,
-                        'start_date': subscription.start_date,
-                        'next_payment_date': subscription.next_payment_date,
-                    }
-            except Exception:
-                pass
+            company = obj.companies.first()
+            if not company or not hasattr(company, 'subscription'):
+                return None
+
+            subscription = company.subscription
+            plan = subscription.plan
+            return {
+                'id': subscription.id,
+                'plan_name': plan.name if plan else None,
+                'plan_type': plan.plan_type if plan else None,
+                'billing_interval': plan.billing_interval if plan else None,
+                'max_employees': plan.max_employees if plan else None,
+                'status': subscription.status,
+                'is_trial': subscription.is_trial,
+                'trial_started_at': subscription.trial_started_at,
+                'trial_ends_at': subscription.trial_ends_at,
+                'trial_days_remaining': subscription.trial_days_remaining(),
+                'start_date': subscription.start_date,
+                'end_date': subscription.end_date,
+                'next_payment_date': subscription.next_payment_date,
+                'next_billing_date': subscription.next_billing_date,
+            }
         return None
 
 
