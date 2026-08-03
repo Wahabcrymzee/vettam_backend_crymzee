@@ -131,6 +131,43 @@ class SubscriptionAPIWithFixtureTestCase(APITestCase):
         TRIAL_PAYMENT_RETRY_INTERVAL_HOURS=12,
         TRIAL_BILLING_HOUR=4,
     )
+    def test_get_admin_plans_includes_trial_metadata(self):
+        """Test that the admin plans endpoint exposes trial configuration metadata."""
+        admin_user = User.objects.create_user(
+            username='admin_plans_user',
+            email='admin-plans@example.com',
+            password='testpass123',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.client.force_authenticate(user=admin_user)
+
+        response = self.client.get('/api/subscriptions/admin/plans/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('plans', response.data)
+        self.assertIn('trial_enabled', response.data)
+        self.assertIn('trial_period_days', response.data)
+        self.assertIn('trial_authorization_setup_amount_naira', response.data)
+        self.assertIn('trial_payment_retry_limit', response.data)
+        self.assertIn('trial_payment_retry_interval_hours', response.data)
+        self.assertIn('trial_billing_hour', response.data)
+
+        self.assertFalse(response.data['trial_enabled'])
+        self.assertEqual(response.data['trial_period_days'], 21)
+        self.assertEqual(response.data['trial_authorization_setup_amount_naira'], '99')
+        self.assertEqual(response.data['trial_payment_retry_limit'], 5)
+        self.assertEqual(response.data['trial_payment_retry_interval_hours'], 12)
+        self.assertEqual(response.data['trial_billing_hour'], 4)
+        self.assertGreaterEqual(len(response.data['plans']), 9)
+
+    @override_settings(
+        TRIAL_ENABLED=False,
+        TRIAL_PERIOD_DAYS=21,
+        TRIAL_AUTHORIZATION_SETUP_AMOUNT_NAIRA='99',
+        TRIAL_PAYMENT_RETRY_LIMIT=5,
+        TRIAL_PAYMENT_RETRY_INTERVAL_HOURS=12,
+        TRIAL_BILLING_HOUR=4,
+    )
     def test_get_available_plans(self):
         """Test getting list of available plans via API with trial metadata."""
         response = self.client.get('/api/subscriptions/employer/plans/')

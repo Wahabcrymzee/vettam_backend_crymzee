@@ -172,12 +172,11 @@ class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMix
             context={**self.get_serializer_context(), 'promotional_stats': _promotional_cap_payload()},
         )
 
-        is_employer_plans_endpoint = (
-            getattr(request, 'path', '') == '/api/subscriptions/employer/plans/'
-            or getattr(request, 'path', '') == '/api/subscriptions/employer/plans'
-        )
+        request_path = getattr(request, 'path', '')
+        is_employer_plans_endpoint = request_path in {'/api/subscriptions/employer/plans/', '/api/subscriptions/employer/plans'}
+        is_admin_plans_endpoint = request_path in {'/api/subscriptions/admin/plans/', '/api/subscriptions/admin/plans'}
 
-        if is_employer_plans_endpoint:
+        if is_employer_plans_endpoint or is_admin_plans_endpoint:
             return Response({
                 'plans': serializer.data,
                 **_build_trial_config_payload(),
