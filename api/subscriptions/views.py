@@ -122,6 +122,22 @@ def _is_trial_eligible(subscription: CompanySubscription, new_plan: Subscription
     return not has_prior_successful_paid_txn
 
 
+def _build_trial_config_payload() -> dict:
+    """Expose trial configuration values needed by the frontend."""
+    return {
+        'trial_enabled': bool(getattr(settings, 'TRIAL_ENABLED', True)),
+        'trial_period_days': int(getattr(settings, 'TRIAL_PERIOD_DAYS', 30)),
+        'trial_authorization_setup_amount_naira': getattr(
+            settings,
+            'TRIAL_AUTHORIZATION_SETUP_AMOUNT_NAIRA',
+            '50',
+        ),
+        'trial_payment_retry_limit': int(getattr(settings, 'TRIAL_PAYMENT_RETRY_LIMIT', 3)),
+        'trial_payment_retry_interval_hours': int(getattr(settings, 'TRIAL_PAYMENT_RETRY_INTERVAL_HOURS', 24)),
+        'trial_billing_hour': int(getattr(settings, 'TRIAL_BILLING_HOUR', 2)),
+    }
+
+
 class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMixin, UpdateModelMixin, DestroyModelMixin, GenericDotsViewSet):
     """
     ViewSet for subscription plans.
@@ -148,13 +164,25 @@ class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMix
         return queryset.filter(is_active=True)
 
     def list(self, request, *args, **kwargs):
-        """Return all plans without pagination for admin and employer listing endpoints."""
+        """Return plans and, for employer signup flows, trial metadata needed by the frontend."""
         queryset = self.filter_queryset(self.get_queryset())
         serializer = self.get_serializer(
             queryset,
             many=True,
             context={**self.get_serializer_context(), 'promotional_stats': _promotional_cap_payload()},
         )
+
+        is_employer_plans_endpoint = (
+            getattr(request, 'path', '') == '/api/subscriptions/employer/plans/'
+            or getattr(request, 'path', '') == '/api/subscriptions/employer/plans'
+        )
+
+        if is_employer_plans_endpoint:
+            return Response({
+                'plans': serializer.data,
+                **_build_trial_config_payload(),
+            })
+
         return Response(serializer.data)
 
     def get_serializer_class(self):

@@ -123,13 +123,37 @@ class SubscriptionAPIWithFixtureTestCase(APITestCase):
         # Get token for the user (if using token auth)
         self.client.force_authenticate(user=self.user)
     
+    @override_settings(
+        TRIAL_ENABLED=False,
+        TRIAL_PERIOD_DAYS=21,
+        TRIAL_AUTHORIZATION_SETUP_AMOUNT_NAIRA='99',
+        TRIAL_PAYMENT_RETRY_LIMIT=5,
+        TRIAL_PAYMENT_RETRY_INTERVAL_HOURS=12,
+        TRIAL_BILLING_HOUR=4,
+    )
     def test_get_available_plans(self):
-        """Test getting list of available plans via API."""
+        """Test getting list of available plans via API with trial metadata."""
         response = self.client.get('/api/subscriptions/employer/plans/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertGreaterEqual(len(response.data), 9)
 
-        first_plan = response.data[0]
+        self.assertIn('plans', response.data)
+        self.assertIn('trial_enabled', response.data)
+        self.assertIn('trial_period_days', response.data)
+        self.assertIn('trial_authorization_setup_amount_naira', response.data)
+        self.assertIn('trial_payment_retry_limit', response.data)
+        self.assertIn('trial_payment_retry_interval_hours', response.data)
+        self.assertIn('trial_billing_hour', response.data)
+
+        self.assertFalse(response.data['trial_enabled'])
+        self.assertEqual(response.data['trial_period_days'], 21)
+        self.assertEqual(response.data['trial_authorization_setup_amount_naira'], '99')
+        self.assertEqual(response.data['trial_payment_retry_limit'], 5)
+        self.assertEqual(response.data['trial_payment_retry_interval_hours'], 12)
+        self.assertEqual(response.data['trial_billing_hour'], 4)
+
+        self.assertGreaterEqual(len(response.data['plans']), 9)
+
+        first_plan = response.data['plans'][0]
         self.assertIn('promotional_subscriptions_taken', first_plan)
         self.assertIn('promotional_max_subscriptions', first_plan)
         self.assertIn('promotional_remaining_slots', first_plan)
