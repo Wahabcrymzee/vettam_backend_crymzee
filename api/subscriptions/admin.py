@@ -81,9 +81,10 @@ class CompanySubscriptionAdmin(admin.ModelAdmin):
     """
     Admin interface for company subscriptions.
     """
+    actions = ['expire_trial_now']
     list_display = [
-        'company_link', 'plan_link', 'status_badge', 'employee_usage',
-        'start_date', 'next_payment_date', 'created_at'
+        'company_link', 'plan_link', 'status_badge', 'employee_usage', 'is_trial',
+        'trial_ends_at', 'start_date', 'next_payment_date', 'created_at'
     ]
     list_filter = [
         'status', 'plan__plan_type', 'plan__billing_interval',
@@ -100,8 +101,11 @@ class CompanySubscriptionAdmin(admin.ModelAdmin):
         ('Subscription Details', {
             'fields': ('company', 'plan', 'status')
         }),
+        ('Trial Lifecycle', {
+            'fields': ('is_trial', 'trial_started_at', 'trial_ends_at', 'trial_charge_retry_count', 'next_trial_charge_retry_at')
+        }),
         ('Subscription Timeline', {
-            'fields': ('start_date', 'end_date', 'next_payment_date')
+            'fields': ('start_date', 'end_date', 'next_payment_date', 'next_billing_date')
         }),
         ('Employee Management', {
             'fields': ('current_employee_count', 'employee_usage_details')
@@ -159,27 +163,42 @@ class CompanySubscriptionAdmin(admin.ModelAdmin):
         """Show employee usage as progress bar"""
         if not obj.plan:
             return '-'
-        
-        percentage = (obj.current_employee_count / obj.plan.max_employees) * 100
+
+        max_employees = obj.plan.max_employees
+        if max_employees <= 0:
+            return format_html('{}/{} <span style="color: gray;">(0%)</span>', obj.current_employee_count, max_employees)
+
+        percentage = (obj.current_employee_count / max_employees) * 100
         color = 'green' if percentage <= 80 else 'orange' if percentage <= 100 else 'red'
         percentage_str = f"{percentage:.1f}"
-        
+
         return format_html(
             '{}/{} <span style="color: {};">({}%)</span>',
-            obj.current_employee_count, obj.plan.max_employees, color, percentage_str
+            obj.current_employee_count, max_employees, color, percentage_str
         )
     employee_usage.short_description = 'Employee Usage'
-    
+
     def employee_usage_details(self, obj):
         """Detailed employee usage information"""
         if not obj.plan:
             return 'No plan assigned'
-        
+
+        max_employees = obj.plan.max_employees
+        if max_employees <= 0:
+            usage_info = f"""
+            Current Employees: {obj.current_employee_count}
+            Maximum Allowed: {max_employees}
+            Remaining Slots: 0
+            Usage Percentage: 0.0%
+            Over Limit: No
+            """
+            return mark_safe(usage_info.replace('\n', '<br>'))
+
         usage_info = f"""
         Current Employees: {obj.current_employee_count}
-        Maximum Allowed: {obj.plan.max_employees}
-        Remaining Slots: {obj.plan.max_employees - obj.current_employee_count}
-        Usage Percentage: {(obj.current_employee_count / obj.plan.max_employees) * 100:.1f}%
+        Maximum Allowed: {max_employees}
+        Remaining Slots: {max_employees - obj.current_employee_count}
+        Usage Percentage: {(obj.current_employee_count / max_employees) * 100:.1f}%
         Over Limit: {'Yes' if obj.is_over_employee_limit() else 'No'}
         """
         return mark_safe(usage_info.replace('\n', '<br>'))
@@ -223,6 +242,32 @@ class CompanySubscriptionAdmin(admin.ModelAdmin):
         """Optimize queryset"""
         queryset = super().get_queryset(request)
         return queryset.select_related('company', 'plan')
+
+    def get_readonly_fields(self, request, obj=None):
+        """Keep trial lifecycle fields editable on the admin change form."""
+        readonly_fields = list(super().get_readonly_fields(request, obj))
+        editable_trial_fields = {
+            'is_trial',
+            'trial_started_at',
+            'trial_ends_at',
+            'trial_charge_retry_count',
+            'next_trial_charge_retry_at',
+        }
+        return [field for field in readonly_fields if field not in editable_trial_fields]
+
+    def expire_trial_now(self, request, queryset):
+        """Set selected trial subscriptions to expire immediately for testing."""
+        updated = 0
+        for subscription in queryset:
+            if not subscription.is_trial:
+                continue
+            subscription.trial_ends_at = timezone.now()
+            subscription.status = CompanySubscription.SubscriptionStatus.TRIAL
+            subscription.save(update_fields=['trial_ends_at', 'status', 'updated_at'])
+            updated += 1
+
+        self.message_user(request, f"Set {updated} trial subscriptions to expire now.")
+    expire_trial_now.short_description = 'Expire selected trials now'
 
 
 @admin.register(PaymentTransaction)

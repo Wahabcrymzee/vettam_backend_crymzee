@@ -722,6 +722,8 @@ class TrialSubscriptionApiFlowTests(APITestCase):
         self.subscription.refresh_from_db()
         self.assertEqual(self.subscription.status, CompanySubscription.SubscriptionStatus.TRIAL)
         self.assertTrue(self.subscription.is_trial)
+        self.assertTrue(self.subscription.is_user_before_trialed)
+        self.assertTrue(response.data['subscription']['is_user_before_trialed'])
         self.assertEqual(self.subscription.plan_id, self.paid_plan.id)
         self.assertEqual(self.subscription.authorization_code, 'AUTH_test_123')
         self.assertEqual(self.subscription.authorization_signature, 'SIG_test_123')

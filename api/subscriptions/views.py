@@ -771,6 +771,7 @@ class PaymentViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet):
                 company_subscription.plan = payment_transaction.plan
                 company_subscription.status = CompanySubscription.SubscriptionStatus.TRIAL
                 company_subscription.is_trial = True
+                company_subscription.is_user_before_trialed = True
                 company_subscription.trial_started_at = now
                 company_subscription.trial_ends_at = trial_end
                 company_subscription.next_billing_date = trial_end

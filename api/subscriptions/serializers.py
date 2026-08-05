@@ -232,7 +232,7 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
         model = CompanySubscription
         fields = [
             'id', 'company_name', 'plan', 'status', 'status_display',
-            'is_active', 'is_trial', 'trial_started_at', 'trial_ends_at',
+            'is_active', 'is_trial', 'is_user_before_trialed', 'trial_started_at', 'trial_ends_at',
             'trial_days_remaining', 'start_date', 'end_date',
             'next_payment_date', 'next_billing_date', 'last_payment_date',
             'current_employee_count', 'days_until_renewal', 'employee_usage',
@@ -240,7 +240,7 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'id', 'company_name', 'plan', 'status', 'is_active',
-            'is_trial', 'trial_started_at', 'trial_ends_at', 'trial_days_remaining',
+            'is_trial', 'is_user_before_trialed', 'trial_started_at', 'trial_ends_at', 'trial_days_remaining',
             'start_date', 'end_date', 'next_payment_date', 'next_billing_date', 'last_payment_date',
             'created_at', 'updated_at'
         ]

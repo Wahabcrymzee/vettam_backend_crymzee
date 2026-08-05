@@ -328,6 +328,7 @@ class CompanySubscription(BaseModel):
 
     # Trial lifecycle
     is_trial = models.BooleanField(default=False)
+    is_user_before_trialed = models.BooleanField(default=False, help_text="True if the user has ever received a free trial")
     trial_started_at = models.DateTimeField(null=True, blank=True)
     trial_ends_at = models.DateTimeField(null=True, blank=True)
     trial_charge_retry_count = models.PositiveIntegerField(default=0)

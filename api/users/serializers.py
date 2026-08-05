@@ -75,6 +75,7 @@ class ReturnUserSerializer(serializers.ModelSerializer):
                 'max_employees': plan.max_employees if plan else None,
                 'status': subscription.status,
                 'is_trial': subscription.is_trial,
+                'is_user_before_trialed': getattr(subscription, 'is_user_before_trialed', False),
                 'trial_started_at': subscription.trial_started_at,
                 'trial_ends_at': subscription.trial_ends_at,
                 'trial_days_remaining': subscription.trial_days_remaining(),
