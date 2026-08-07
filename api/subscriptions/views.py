@@ -9,6 +9,7 @@ import logging
 from datetime import datetime, timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q, Count, Sum
 from django.shortcuts import get_object_or_404
@@ -48,6 +49,8 @@ from api.subscriptions.serializers import (
 )
 from api.subscriptions.paystack import PaystackService
 from api.subscriptions.services.plan_change import change_subscription_plan, PlanChangeError
+from api.notifications.services import notify_user
+from api.notifications.models import Notification
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +65,76 @@ def _promotional_cap_payload():
         'limit': limit,
         'remaining': remaining,
         'reached': taken >= limit,
+    }
+
+
+def _extract_paystack_error(response: dict) -> dict:
+    """Normalize Paystack error payload into a user-actionable structure."""
+    error_message = response.get('message') or 'Payment provider error'
+    next_step = None
+    code = None
+    status_code = status.HTTP_502_BAD_GATEWAY
+
+    details = response.get('details')
+    if isinstance(details, str):
+        try:
+            details = json.loads(details)
+        except json.JSONDecodeError:
+            details = None
+
+    if isinstance(details, dict):
+        error_message = details.get('message') or error_message
+        meta = details.get('meta') or {}
+        if isinstance(meta, dict):
+            next_step = meta.get('nextStep')
+        code = details.get('code')
+        if details.get('type') == 'validation_error' or code in {'invalid_params', 'invalid_amount'}:
+            status_code = status.HTTP_400_BAD_REQUEST
+
+    if not code:
+        code = response.get('code')
+
+    return {
+        'status_code': status_code,
+        'error': error_message,
+        'next_step': next_step,
+        'code': code,
+    }
+
+
+def _is_paid_plan(plan: SubscriptionPlan) -> bool:
+    return plan.plan_type != SubscriptionPlan.PlanType.FREE
+
+
+def _is_trial_eligible(subscription: CompanySubscription, new_plan: SubscriptionPlan) -> bool:
+    """Only first transition from free -> paid should enter trial flow."""
+    if not _is_paid_plan(new_plan):
+        return False
+    current_plan = subscription.plan
+    if not current_plan or current_plan.plan_type != SubscriptionPlan.PlanType.FREE:
+        return False
+
+    has_prior_successful_paid_txn = PaymentTransaction.objects.filter(
+        company=subscription.company,
+        status=PaymentTransaction.TransactionStatus.SUCCESS,
+        plan__isnull=False,
+    ).exclude(plan__plan_type=SubscriptionPlan.PlanType.FREE).exists()
+    return not has_prior_successful_paid_txn
+
+
+def _build_trial_config_payload() -> dict:
+    """Expose trial configuration values needed by the frontend."""
+    return {
+        'trial_enabled': bool(getattr(settings, 'TRIAL_ENABLED', True)),
+        'trial_period_days': int(getattr(settings, 'TRIAL_PERIOD_DAYS', 30)),
+        'trial_authorization_setup_amount_naira': getattr(
+            settings,
+            'TRIAL_AUTHORIZATION_SETUP_AMOUNT_NAIRA',
+            '50',
+        ),
+        'trial_payment_retry_limit': int(getattr(settings, 'TRIAL_PAYMENT_RETRY_LIMIT', 3)),
+        'trial_payment_retry_interval_hours': int(getattr(settings, 'TRIAL_PAYMENT_RETRY_INTERVAL_HOURS', 24)),
+        'trial_billing_hour': int(getattr(settings, 'TRIAL_BILLING_HOUR', 2)),
     }
 
 
@@ -91,13 +164,24 @@ class SubscriptionPlanViewSet(ListModelMixin, RetrieveModelMixin, CreateModelMix
         return queryset.filter(is_active=True)
 
     def list(self, request, *args, **kwargs):
-        """Return all plans without pagination for admin and employer listing endpoints."""
+        """Return plans and, for employer signup flows, trial metadata needed by the frontend."""
         queryset = self.filter_queryset(self.get_queryset())
         serializer = self.get_serializer(
             queryset,
             many=True,
             context={**self.get_serializer_context(), 'promotional_stats': _promotional_cap_payload()},
         )
+
+        request_path = getattr(request, 'path', '')
+        is_employer_plans_endpoint = request_path in {'/api/subscriptions/employer/plans/', '/api/subscriptions/employer/plans'}
+        is_admin_plans_endpoint = request_path in {'/api/subscriptions/admin/plans/', '/api/subscriptions/admin/plans'}
+
+        if is_employer_plans_endpoint or is_admin_plans_endpoint:
+            return Response({
+                'plans': serializer.data,
+                **_build_trial_config_payload(),
+            })
+
         return Response(serializer.data)
 
     def get_serializer_class(self):
@@ -298,6 +382,73 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
             id=serializer.validated_data['new_plan_id'],
             is_active=True
         )
+
+        if _is_trial_eligible(subscription, new_plan):
+            if new_plan.plan_type == SubscriptionPlan.PlanType.PROMOTIONAL:
+                if not SubscriptionPlan.can_company_subscribe_promotional(company.id):
+                    promo = _promotional_cap_payload()
+                    return Response({
+                        'error': 'Promotional plan is no longer available. Limit has been reached.',
+                        'promotional_subscriptions_taken': promo['taken'],
+                        'promotional_max_subscriptions': promo['limit'],
+                        'promotional_remaining_slots': promo['remaining'],
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            reference = f"TRIAL-AUTH-{company.id}-{uuid.uuid4().hex[:12].upper()}"
+            paystack_service = PaystackService()
+            verification_amount = paystack_service.get_trial_authorization_setup_amount()
+            payment_transaction = PaymentTransaction.objects.create(
+                reference=reference,
+                company=company,
+                subscription=subscription,
+                plan=new_plan,
+                amount=verification_amount,
+                transaction_type=PaymentTransaction.TransactionType.TRIAL_AUTH_SETUP,
+                initiated_by=request.user,
+            )
+
+            payment_response = paystack_service.initialize_trial_authorization(
+                company=company,
+                plan=new_plan,
+                user_email=request.user.email,
+                reference=reference,
+                callback_url=serializer.validated_data.get('callback_url'),
+                amount_naira=verification_amount,
+            )
+
+            if not payment_response.get('status'):
+                payment_transaction.status = PaymentTransaction.TransactionStatus.FAILED
+                payment_transaction.save(update_fields=['status', 'updated_at'])
+                paystack_error = _extract_paystack_error(payment_response)
+                logger.warning(
+                    "Trial authorization setup failed reference=%s company_id=%s provider_code=%s error=%s next_step=%s",
+                    reference,
+                    company.id,
+                    paystack_error.get('code'),
+                    paystack_error.get('error'),
+                    paystack_error.get('next_step'),
+                )
+                response_body = {
+                    'error': paystack_error['error'],
+                    'message': 'Payment method setup failed.',
+                }
+                if paystack_error['next_step']:
+                    response_body['next_step'] = paystack_error['next_step']
+                if paystack_error['code']:
+                    response_body['provider_code'] = paystack_error['code']
+                return Response(response_body, status=paystack_error['status_code'])
+
+            trial_days = int(getattr(settings, 'TRIAL_PERIOD_DAYS', 30))
+            trial_ends_at = timezone.now() + timedelta(days=trial_days)
+            return Response({
+                'message': 'Card verified. Complete checkout to start your free trial.',
+                'trial_setup': True,
+                'trial_period_days': trial_days,
+                'trial_ends_at': trial_ends_at,
+                'access_code': payment_response['data']['access_code'],
+                'authorization_url': payment_response['data']['authorization_url'],
+                'reference': reference,
+            })
         
         try:
             result = change_subscription_plan(
@@ -341,13 +492,17 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
         if not serializer.is_valid():
             raise DotsValidationError(serializer.errors)
         
-        if subscription.status != CompanySubscription.SubscriptionStatus.ACTIVE:
+        cancellable_statuses = {
+            CompanySubscription.SubscriptionStatus.ACTIVE,
+            CompanySubscription.SubscriptionStatus.TRIAL,
+        }
+        if subscription.status not in cancellable_statuses:
             return Response({
-                'error': 'Only active subscriptions can be cancelled'
+                'error': 'Only active or trial subscriptions can be cancelled'
             }, status=status.HTTP_400_BAD_REQUEST)
         
         # Cancel with Paystack if subscription code exists
-        if subscription.paystack_subscription_code and subscription.email_token:
+        if subscription.status != CompanySubscription.SubscriptionStatus.TRIAL and subscription.paystack_subscription_code and subscription.email_token:
             paystack_service = PaystackService()
             cancel_response = paystack_service.api.cancel_subscription(
                 subscription.paystack_subscription_code,
@@ -363,9 +518,9 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
         # so a concurrent upgrade/downgrade/webhook can't race this cancellation.
         with transaction.atomic():
             subscription = CompanySubscription.objects.select_for_update().get(id=subscription.id)
-            if subscription.status != CompanySubscription.SubscriptionStatus.ACTIVE:
+            if subscription.status not in cancellable_statuses:
                 return Response({
-                    'error': 'Only active subscriptions can be cancelled'
+                    'error': 'Only active or trial subscriptions can be cancelled'
                 }, status=status.HTTP_400_BAD_REQUEST)
             
             subscription.status = CompanySubscription.SubscriptionStatus.CANCELLED
@@ -586,8 +741,94 @@ class PaymentViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet):
                 'status': 'failed'
             }, status=status.HTTP_402_PAYMENT_REQUIRED)
         
-        # Payment successful - activate subscription
+        # Payment successful - activate subscription or start trial
         with transaction.atomic():
+            payment_transaction = PaymentTransaction.objects.select_for_update().get(id=payment_transaction.id)
+
+            if payment_transaction.transaction_type == PaymentTransaction.TransactionType.TRIAL_AUTH_SETUP:
+                authorization = verify_response['data'].get('authorization', {})
+                if not authorization.get('reusable'):
+                    payment_transaction.status = PaymentTransaction.TransactionStatus.FAILED
+                    payment_transaction.paystack_response = verify_response['data']
+                    payment_transaction.save()
+                    return Response({
+                        'error': 'Card authorization is not reusable. Please use another card.',
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                company_subscription, _ = CompanySubscription.objects.select_for_update().get_or_create(
+                    company=payment_transaction.company,
+                    defaults={
+                        'plan': payment_transaction.plan,
+                        'status': CompanySubscription.SubscriptionStatus.TRIAL,
+                    },
+                )
+
+                now = timezone.now()
+                trial_days = int(getattr(settings, 'TRIAL_PERIOD_DAYS', 30))
+                trial_end = now + timedelta(days=trial_days)
+
+                previous_plan = company_subscription.plan
+                company_subscription.plan = payment_transaction.plan
+                company_subscription.status = CompanySubscription.SubscriptionStatus.TRIAL
+                company_subscription.is_trial = True
+                company_subscription.is_user_before_trialed = True
+                company_subscription.trial_started_at = now
+                company_subscription.trial_ends_at = trial_end
+                company_subscription.next_billing_date = trial_end
+                company_subscription.next_payment_date = trial_end
+                company_subscription.start_date = now
+                company_subscription.end_date = trial_end
+                company_subscription.last_payment_date = None
+                company_subscription.trial_charge_retry_count = 0
+                company_subscription.next_trial_charge_retry_at = trial_end
+
+                customer_data = verify_response['data'].get('customer', {})
+                company_subscription.paystack_customer_code = customer_data.get('customer_code', '')
+                company_subscription.authorization_code = authorization.get('authorization_code', '')
+                company_subscription.authorization_signature = authorization.get('signature', '')
+                company_subscription.payment_brand = authorization.get('brand', '')
+                company_subscription.payment_last4 = authorization.get('last4', '')
+                company_subscription.payment_exp_month = str(authorization.get('exp_month') or '')
+                company_subscription.payment_exp_year = str(authorization.get('exp_year') or '')
+                company_subscription.save()
+
+                payment_transaction.status = PaymentTransaction.TransactionStatus.SUCCESS
+                payment_transaction.paystack_response = verify_response['data']
+                payment_transaction.subscription = company_subscription
+                payment_transaction.save()
+
+                SubscriptionHistory.objects.create(
+                    subscription=company_subscription,
+                    change_type=SubscriptionHistory.ChangeType.CREATED,
+                    previous_plan=previous_plan,
+                    new_plan=payment_transaction.plan,
+                    changed_by=request.user,
+                    transaction=payment_transaction,
+                    reason=f'Trial started for {payment_transaction.plan.name}',
+                )
+
+                try:
+                    notify_user(
+                        user=request.user,
+                        title='Your 30-day trial has started',
+                        body=f'You now have full access to {payment_transaction.plan.name}. First charge is due on {trial_end.date()}.',
+                        notification_type=Notification.NotificationType.TRIAL_STARTED,
+                        ref_id=company_subscription.id,
+                        data={
+                            'event': 'trial_started',
+                            'trial_ends_at': trial_end.isoformat(),
+                            'plan_name': payment_transaction.plan.name,
+                        },
+                        is_priority=True,
+                    )
+                except Exception:
+                    logger.exception('Failed to send trial start notification for company %s', payment_transaction.company_id)
+
+                return Response({
+                    'message': 'Trial started successfully.',
+                    'subscription': CompanySubscriptionSerializer(company_subscription).data,
+                })
+
             if payment_transaction.plan and payment_transaction.plan.plan_type == SubscriptionPlan.PlanType.PROMOTIONAL:
                 if not SubscriptionPlan.can_company_subscribe_promotional(company.id):
                     payment_transaction.status = PaymentTransaction.TransactionStatus.FAILED
@@ -613,6 +854,9 @@ class PaymentViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet):
                     'start_date': timezone.now(),
                 }
             )
+
+            # Any successful paid activation/switch exits trial mode completely.
+            subscription.clear_trial_state()
             
             if not created:
                 # Update existing subscription
@@ -645,13 +889,10 @@ class PaymentViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet):
             subscription.paystack_customer_code = customer_data.get('customer_code', '')
             subscription.email_token = subscription_data.get('email_token', '')
             
-            # Calculate next payment date based on billing interval
-            if payment_transaction.plan.billing_interval == SubscriptionPlan.BillingInterval.MONTHLY:
-                subscription.next_payment_date = timezone.now() + timedelta(days=30)
-            elif payment_transaction.plan.billing_interval == SubscriptionPlan.BillingInterval.SEMI_ANNUAL:
-                subscription.next_payment_date = timezone.now() + timedelta(days=180)
-            elif payment_transaction.plan.billing_interval == SubscriptionPlan.BillingInterval.ANNUAL:
-                subscription.next_payment_date = timezone.now() + timedelta(days=365)
+            # Keep subscription lifecycle dates in sync.
+            subscription.next_payment_date = payment_transaction.plan.compute_next_payment_date()
+            subscription.next_billing_date = subscription.next_payment_date
+            subscription.end_date = subscription.next_payment_date
             
             subscription.save()
             payment_transaction.subscription = subscription
@@ -793,12 +1034,22 @@ class PaystackWebhookViewSet(viewsets.ViewSet):
                         status=CompanySubscription.SubscriptionStatus.ACTIVE,
                         start_date=timezone.now()
                     )
+                    subscription.clear_trial_state()
+                    subscription.save(update_fields=[
+                        'is_trial',
+                        'trial_started_at',
+                        'trial_ends_at',
+                        'trial_charge_retry_count',
+                        'next_trial_charge_retry_at',
+                        'updated_at',
+                    ])
                     logger.info(f"[WEBHOOK] [SUCCESS] Created NEW subscription: {subscription.id}")
                 else:
                     old_plan = subscription.plan
                     subscription.plan = plan
                     subscription.status = CompanySubscription.SubscriptionStatus.ACTIVE
                     subscription.start_date = timezone.now()
+                    subscription.clear_trial_state()
                     
                     # An upgrade supersedes any pending scheduled downgrade.
                     if subscription.has_pending_downgrade():
@@ -821,6 +1072,8 @@ class PaystackWebhookViewSet(viewsets.ViewSet):
                 
                 # Centralized billing-cycle calculation (single source of truth on the model).
                 subscription.next_payment_date = plan.compute_next_payment_date()
+                subscription.next_billing_date = subscription.next_payment_date
+                subscription.end_date = subscription.next_payment_date
                 subscription.save()
                 logger.info(f"[WEBHOOK] Next payment date: {subscription.next_payment_date}")
                 
@@ -854,6 +1107,7 @@ class PaystackWebhookViewSet(viewsets.ViewSet):
             subscription.paystack_subscription_code = subscription_code
             subscription.email_token = email_token
             subscription.status = CompanySubscription.SubscriptionStatus.ACTIVE
+            subscription.clear_trial_state()
             subscription.save()
             logger.info(f"[WEBHOOK] [SUCCESS] Updated subscription codes for customer {customer_code}")
             logger.info(f"[WEBHOOK] END\n")
@@ -887,6 +1141,10 @@ class PaystackWebhookViewSet(viewsets.ViewSet):
             subscription.plan = free_plan
             subscription.status = CompanySubscription.SubscriptionStatus.ACTIVE
             subscription.start_date = timezone.now()
+            subscription.clear_trial_state()
+            subscription.next_payment_date = None
+            subscription.next_billing_date = None
+            subscription.end_date = None
             subscription.save()
             
             logger.info(f"[WEBHOOK] [SUCCESS] Reverted subscription to Free plan")
@@ -926,6 +1184,10 @@ class PaystackWebhookViewSet(viewsets.ViewSet):
             subscription.plan = free_plan
             subscription.status = CompanySubscription.SubscriptionStatus.ACTIVE
             subscription.start_date = timezone.now()
+            subscription.clear_trial_state()
+            subscription.next_payment_date = None
+            subscription.next_billing_date = None
+            subscription.end_date = None
             subscription.save()
             
             logger.warning(f"[WEBHOOK] [WARNING] Payment failed - Reverted subscription to Free plan")

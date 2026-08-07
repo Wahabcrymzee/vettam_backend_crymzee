@@ -223,6 +223,7 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     is_active = serializers.ReadOnlyField()
     days_until_renewal = serializers.SerializerMethodField()
+    trial_days_remaining = serializers.SerializerMethodField()
     employee_usage = serializers.SerializerMethodField()
     pending_downgrade = serializers.SerializerMethodField()
     has_pending_downgrade = serializers.ReadOnlyField()
@@ -231,13 +232,16 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
         model = CompanySubscription
         fields = [
             'id', 'company_name', 'plan', 'status', 'status_display',
-            'is_active', 'start_date', 'end_date', 'next_payment_date',
+            'is_active', 'is_trial', 'is_user_before_trialed', 'trial_started_at', 'trial_ends_at',
+            'trial_days_remaining', 'start_date', 'end_date',
+            'next_payment_date', 'next_billing_date', 'last_payment_date',
             'current_employee_count', 'days_until_renewal', 'employee_usage',
             'pending_downgrade', 'has_pending_downgrade', 'created_at', 'updated_at'
         ]
         read_only_fields = [
             'id', 'company_name', 'plan', 'status', 'is_active',
-            'start_date', 'end_date', 'next_payment_date', 
+            'is_trial', 'is_user_before_trialed', 'trial_started_at', 'trial_ends_at', 'trial_days_remaining',
+            'start_date', 'end_date', 'next_payment_date', 'next_billing_date', 'last_payment_date',
             'created_at', 'updated_at'
         ]
     
@@ -267,6 +271,9 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
             'remaining': obj.plan.max_employees - obj.current_employee_count,
             'over_limit': obj.is_over_employee_limit()
         }
+
+    def get_trial_days_remaining(self, obj):
+        return obj.trial_days_remaining()
     
     def get_pending_downgrade(self, obj):
         """Get pending downgrade information"""

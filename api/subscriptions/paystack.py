@@ -33,11 +33,34 @@ class PaystackAPI:
         }
 
     @staticmethod
+    def _parse_json_safely(payload: Optional[str]):
+        if not payload:
+            return None
+        try:
+            return json.loads(payload)
+        except json.JSONDecodeError:
+            return None
+
+    @staticmethod
     def _normalize_identifier(value: Optional[str]) -> str:
         """Trim whitespace and stray quotes from externally managed identifiers."""
         if not value:
             return ""
         return value.strip().strip('"').strip("'")
+
+    @staticmethod
+    def _is_channel_validation_error(response_text: str) -> bool:
+        """Detect Paystack invalid_params channel validation errors."""
+        if not response_text:
+            return False
+        try:
+            payload = json.loads(response_text)
+        except json.JSONDecodeError:
+            return False
+
+        code = str(payload.get("code") or "").lower()
+        message = str(payload.get("message") or "").lower()
+        return code == "invalid_params" and "no active channel" in message
     
     def initialize_transaction(
         self, 
@@ -46,7 +69,8 @@ class PaystackAPI:
         plan_code: str = None,
         reference: str = None, 
         callback_url: str = None,
-        metadata: dict = None
+        metadata: dict = None,
+        channels: Optional[list[str]] = None,
     ) -> Dict:
         """
         Initialize a Paystack transaction for subscription or one-time payment.
@@ -75,6 +99,8 @@ class PaystackAPI:
             payload["callback_url"] = callback_url
         if metadata:
             payload["metadata"] = metadata
+        if channels:
+            payload["channels"] = channels
         
         try:
             # Validate that we have API keys configured
@@ -99,12 +125,63 @@ class PaystackAPI:
             return result
             
         except requests.exceptions.HTTPError as e:
-            logger.error(f"Paystack HTTP error: {e.response.status_code} - {e.response.text}")
+            response_text = e.response.text if e.response is not None else ""
+            response_code = e.response.status_code if e.response is not None else "HTTP_ERROR"
+            parsed_error_body = self._parse_json_safely(response_text)
+            logger.error(
+                "Paystack initialize failed status=%s reference=%s response=%s",
+                response_code,
+                reference,
+                response_text,
+            )
+
+            # Some Paystack merchant setups reject explicit channel filters
+            # despite dashboard channels being enabled. Retry once without channels.
+            if channels and self._is_channel_validation_error(response_text):
+                retry_payload = dict(payload)
+                retry_payload.pop("channels", None)
+                try:
+                    retry_response = requests.post(
+                        f"{PAYSTACK_BASE_URL}/transaction/initialize",
+                        headers=self.headers,
+                        json=retry_payload,
+                        timeout=30,
+                    )
+                    retry_response.raise_for_status()
+                    retry_result = retry_response.json()
+                    logger.warning(
+                        "Paystack initialize recovered by retrying without channels for reference=%s",
+                        reference,
+                    )
+                    return retry_result
+                except requests.exceptions.HTTPError as retry_http_error:
+                    retry_response_text = (
+                        retry_http_error.response.text if retry_http_error.response is not None else str(retry_http_error)
+                    )
+                    retry_status_code = (
+                        retry_http_error.response.status_code if retry_http_error.response is not None else "HTTP_ERROR"
+                    )
+                    retry_parsed_error_body = self._parse_json_safely(retry_response_text)
+                    logger.error(
+                        "Paystack initialize fallback failed status=%s reference=%s response=%s",
+                        retry_status_code,
+                        reference,
+                        retry_response_text,
+                    )
+                    return {
+                        "status": False,
+                        "message": f"Paystack API error: {retry_status_code}",
+                        "error": "HTTP_ERROR",
+                        "details": retry_parsed_error_body or retry_response_text,
+                    }
+                except requests.exceptions.RequestException as retry_exc:
+                    logger.error("Paystack retry without channels failed reference=%s: %s", reference, retry_exc)
+
             return {
                 "status": False, 
-                "message": f"Paystack API error: {e.response.status_code}",
+                "message": f"Paystack API error: {response_code}",
                 "error": "HTTP_ERROR",
-                "details": e.response.text
+                "details": parsed_error_body or response_text,
             }
         except requests.exceptions.RequestException as e:
             logger.error(f"Paystack initialization failed: {e}")
@@ -496,6 +573,50 @@ class PaystackAPI:
             logger.error(f"Unexpected error fetching transaction: {e}")
             return {"status": False, "message": "Fetch failed"}
 
+    def charge_authorization(
+        self,
+        *,
+        authorization_code: str,
+        email: str,
+        amount_naira: Decimal,
+        reference: Optional[str] = None,
+        metadata: Optional[dict] = None,
+    ) -> Dict:
+        """Charge a previously saved reusable authorization code."""
+        payload = {
+            "authorization_code": self._normalize_identifier(authorization_code),
+            "email": email,
+            "amount": int(amount_naira * 100),
+        }
+        if reference:
+            payload["reference"] = reference
+        if metadata:
+            payload["metadata"] = metadata
+
+        try:
+            response = requests.post(
+                f"{PAYSTACK_BASE_URL}/transaction/charge_authorization",
+                headers=self.headers,
+                json=payload,
+                timeout=30,
+            )
+            response.raise_for_status()
+            result = response.json()
+            logger.info("Charged reusable authorization for %s", email)
+            return result
+        except requests.exceptions.HTTPError as e:
+            response_text = e.response.text if e.response is not None else ""
+            return {
+                "status": False,
+                "message": f"Paystack API error: {e.response.status_code}" if e.response is not None else str(e),
+                "error": "HTTP_ERROR",
+                "details": response_text,
+            }
+        except requests.exceptions.RequestException as e:
+            return {"status": False, "message": str(e), "error": "REQUEST_ERROR"}
+        except Exception as e:
+            return {"status": False, "message": "Authorization charge failed", "error": str(e)}
+
 
 class PaystackService:
     """
@@ -504,6 +625,34 @@ class PaystackService:
     
     def __init__(self):
         self.api = PaystackAPI()
+
+    @staticmethod
+    def get_trial_authorization_setup_amount() -> Decimal:
+        """
+        Return a safe trial setup amount in Naira for Paystack initialization.
+
+        Paystack requires amount > 0, so we normalize bad/zero values to the
+        configured minimum instead of letting requests fail with invalid_amount.
+        """
+        configured_amount = Decimal(str(getattr(settings, "TRIAL_AUTHORIZATION_SETUP_AMOUNT_NAIRA", "0")))
+        minimum_amount = Decimal(str(getattr(settings, "PAYSTACK_MIN_TRANSACTION_AMOUNT_NAIRA", "1.00")))
+
+        if configured_amount <= 0:
+            logger.warning(
+                "TRIAL_AUTHORIZATION_SETUP_AMOUNT_NAIRA=%s is invalid for Paystack; using minimum %s",
+                configured_amount,
+                minimum_amount,
+            )
+            return minimum_amount
+
+        return configured_amount
+
+    @staticmethod
+    def get_allowed_channels() -> list[str]:
+        """Get allowed Paystack channels from settings, defaulting to card only."""
+        raw_channels = str(getattr(settings, "PAYSTACK_ALLOWED_CHANNELS", "card") or "")
+        parsed_channels = [c.strip() for c in raw_channels.split(',') if c.strip()]
+        return parsed_channels or ["card"]
     
     def initialize_subscription_payment(
         self,
@@ -545,7 +694,63 @@ class PaystackService:
             plan_code=plan_code,
             reference=reference,
             callback_url=callback_url,
-            metadata=metadata
+            metadata=metadata,
+            channels=self.get_allowed_channels(),
+        )
+
+    def initialize_trial_authorization(
+        self,
+        *,
+        company,
+        plan,
+        user_email: str,
+        reference: str,
+        callback_url: Optional[str] = None,
+        amount_naira: Optional[Decimal] = None,
+    ) -> Dict:
+        """
+        Initialize a lightweight checkout used only to collect a reusable authorization.
+        """
+        verification_amount = amount_naira
+        if verification_amount is None:
+            verification_amount = self.get_trial_authorization_setup_amount()
+        elif verification_amount <= 0:
+            verification_amount = self.get_trial_authorization_setup_amount()
+
+        metadata = {
+            "company_id": company.id,
+            "company_name": company.company_name,
+            "plan_id": plan.id,
+            "plan_name": plan.name,
+            "plan_type": plan.plan_type,
+            "billing_interval": plan.billing_interval,
+            "purpose": "trial_authorization_setup",
+        }
+
+        return self.api.initialize_transaction(
+            email=user_email,
+            amount_naira=verification_amount,
+            reference=reference,
+            callback_url=callback_url,
+            metadata=metadata,
+            channels=self.get_allowed_channels(),
+        )
+
+    def charge_saved_authorization(
+        self,
+        *,
+        authorization_code: str,
+        email: str,
+        amount_naira: Decimal,
+        reference: str,
+        metadata: Optional[dict] = None,
+    ) -> Dict:
+        return self.api.charge_authorization(
+            authorization_code=authorization_code,
+            email=email,
+            amount_naira=amount_naira,
+            reference=reference,
+            metadata=metadata,
         )
     
     def sync_plans_with_paystack(self):

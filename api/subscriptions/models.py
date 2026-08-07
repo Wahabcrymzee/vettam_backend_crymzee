@@ -269,10 +269,12 @@ class CompanySubscription(BaseModel):
     
     class SubscriptionStatus(models.TextChoices):
         ACTIVE = "active", _("Active")
+        TRIAL = "trial", _("Trial")
         INACTIVE = "inactive", _("Inactive") 
         CANCELLED = "cancelled", _("Cancelled")
         SUSPENDED = "suspended", _("Suspended")
         EXPIRED = "expired", _("Expired")
+        PAYMENT_FAILED = "payment_failed", _("Payment Failed")
         ATTENTION = "attention", _("Payment Failed - Attention Required")
     
     # Company relationship
@@ -322,6 +324,24 @@ class CompanySubscription(BaseModel):
     start_date = models.DateTimeField(null=True, blank=True)
     end_date = models.DateTimeField(null=True, blank=True)
     next_payment_date = models.DateTimeField(null=True, blank=True)
+    next_billing_date = models.DateTimeField(null=True, blank=True)
+
+    # Trial lifecycle
+    is_trial = models.BooleanField(default=False)
+    is_user_before_trialed = models.BooleanField(default=False, help_text="True if the user has ever received a free trial")
+    trial_started_at = models.DateTimeField(null=True, blank=True)
+    trial_ends_at = models.DateTimeField(null=True, blank=True)
+    trial_charge_retry_count = models.PositiveIntegerField(default=0)
+    next_trial_charge_retry_at = models.DateTimeField(null=True, blank=True)
+
+    # Reusable authorization details
+    authorization_code = models.CharField(max_length=CharFieldSizes.X_Large, blank=True, null=True)
+    authorization_signature = models.CharField(max_length=CharFieldSizes.X_Large, blank=True, null=True)
+    payment_brand = models.CharField(max_length=CharFieldSizes.MEDIUM, blank=True, null=True)
+    payment_last4 = models.CharField(max_length=CharFieldSizes.EXTRA_SMALL, blank=True, null=True)
+    payment_exp_month = models.CharField(max_length=CharFieldSizes.EXTRA_SMALL, blank=True, null=True)
+    payment_exp_year = models.CharField(max_length=CharFieldSizes.EXTRA_SMALL, blank=True, null=True)
+    last_payment_date = models.DateTimeField(null=True, blank=True)
     
     # Employee usage tracking
     current_employee_count = models.PositiveIntegerField(default=0)
@@ -353,7 +373,22 @@ class CompanySubscription(BaseModel):
     
     def is_active(self):
         """Check if subscription is currently active"""
-        return self.status == self.SubscriptionStatus.ACTIVE
+        return self.status in [self.SubscriptionStatus.ACTIVE, self.SubscriptionStatus.TRIAL]
+
+    def trial_days_remaining(self):
+        """Return remaining trial days, if currently in trial."""
+        if not self.is_trial or not self.trial_ends_at:
+            return None
+        delta = self.trial_ends_at - timezone.now()
+        return max(delta.days, 0)
+
+    def clear_trial_state(self):
+        """Reset all trial-specific fields when subscription exits trial flow."""
+        self.is_trial = False
+        self.trial_started_at = None
+        self.trial_ends_at = None
+        self.trial_charge_retry_count = 0
+        self.next_trial_charge_retry_at = None
     
     def can_add_employees(self, additional_count=1):
         """Check if company can add more employees based on plan limits"""
@@ -410,11 +445,15 @@ class PaymentTransaction(BaseModel):
     
     class TransactionType(models.TextChoices):
         NEW_SUBSCRIPTION = "new_subscription", _("New Subscription")
+        TRIAL_AUTH_SETUP = "trial_auth_setup", _("Trial Authorization Setup")
+        FIRST_TRIAL_PAYMENT = "first_trial_payment", _("First Trial Payment")
         RENEWAL = "renewal", _("Renewal")
         UPGRADE = "upgrade", _("Upgrade")
         DOWNGRADE = "downgrade", _("Downgrade")
         SCHEDULED_DOWNGRADE = "scheduled_downgrade", _("Scheduled Downgrade")
         PLAN_SWITCH = "plan_switch", _("Plan Switch")
+        MANUAL_PAYMENT = "manual_payment", _("Manual Payment")
+        FAILED_PAYMENT = "failed_payment", _("Failed Payment")
     
     # Transaction identification
     reference = models.CharField(

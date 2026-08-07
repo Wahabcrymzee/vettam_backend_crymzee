@@ -319,7 +319,12 @@ def _process_lateral_switch(subscription, current_plan, new_plan, user) -> PlanC
     )
 
     subscription.plan = new_plan
+    subscription.status = CompanySubscription.SubscriptionStatus.ACTIVE
+    subscription.clear_trial_state()
+    subscription.start_date = timezone.now()
     subscription.next_payment_date = new_plan.compute_next_payment_date()
+    subscription.next_billing_date = subscription.next_payment_date
+    subscription.end_date = subscription.next_payment_date
     subscription.save()
 
     SubscriptionHistory.objects.create(
