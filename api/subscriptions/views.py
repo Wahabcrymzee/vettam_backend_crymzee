@@ -1026,6 +1026,92 @@ class PaystackWebhookViewSet(viewsets.ViewSet):
                 
                 is_upgrade = txn.transaction_type == PaymentTransaction.TransactionType.UPGRADE
                 is_new_sub_type = txn.transaction_type == PaymentTransaction.TransactionType.NEW_SUBSCRIPTION
+                is_trial_auth_setup = txn.transaction_type == PaymentTransaction.TransactionType.TRIAL_AUTH_SETUP
+
+                if is_trial_auth_setup:
+                    authorization = data.get('authorization', {}) or {}
+                    if authorization.get('reusable') is False:
+                        txn.status = PaymentTransaction.TransactionStatus.FAILED
+                        txn.paystack_response = data
+                        txn.save(update_fields=['status', 'paystack_response', 'updated_at'])
+                        logger.warning(
+                            "[WEBHOOK] Trial authorization for reference=%s is not reusable. Marked as failed.",
+                            reference,
+                        )
+                        return
+
+                    if subscription is None:
+                        subscription = CompanySubscription.objects.create(
+                            company=company,
+                            plan=plan,
+                            status=CompanySubscription.SubscriptionStatus.TRIAL,
+                        )
+                        previous_plan = None
+                        logger.info(f"[WEBHOOK] Created trial subscription shell: {subscription.id}")
+                    else:
+                        previous_plan = subscription.plan
+
+                    now = timezone.now()
+                    trial_days = int(getattr(settings, 'TRIAL_PERIOD_DAYS', 30))
+                    trial_end = now + timedelta(days=trial_days)
+
+                    subscription.plan = plan
+                    subscription.status = CompanySubscription.SubscriptionStatus.TRIAL
+                    subscription.is_trial = True
+                    subscription.is_user_before_trialed = True
+                    subscription.trial_started_at = now
+                    subscription.trial_ends_at = trial_end
+                    subscription.next_billing_date = trial_end
+                    subscription.next_payment_date = trial_end
+                    subscription.start_date = now
+                    subscription.end_date = trial_end
+                    subscription.last_payment_date = None
+                    subscription.trial_charge_retry_count = 0
+                    subscription.next_trial_charge_retry_at = trial_end
+
+                    customer_data = data.get('customer', {}) or {}
+                    subscription.paystack_customer_code = customer_data.get('customer_code', '')
+                    subscription.authorization_code = authorization.get('authorization_code', '')
+                    subscription.authorization_signature = authorization.get('signature', '')
+                    subscription.payment_brand = authorization.get('brand', '')
+                    subscription.payment_last4 = authorization.get('last4', '')
+                    subscription.payment_exp_month = str(authorization.get('exp_month') or '')
+                    subscription.payment_exp_year = str(authorization.get('exp_year') or '')
+                    subscription.save()
+
+                    SubscriptionHistory.objects.create(
+                        subscription=subscription,
+                        change_type=SubscriptionHistory.ChangeType.CREATED,
+                        previous_plan=previous_plan,
+                        new_plan=plan,
+                        changed_by=company.owner_user,
+                        transaction=txn,
+                        reason=f'Trial started for {plan.name} via webhook',
+                    )
+
+                    try:
+                        notify_user(
+                            user=company.owner_user,
+                            title='Your 30-day trial has started',
+                            body=f'You now have full access to {plan.name}. First charge is due on {trial_end.date()}.',
+                            notification_type=Notification.NotificationType.TRIAL_STARTED,
+                            ref_id=subscription.id,
+                            data={
+                                'event': 'trial_started',
+                                'trial_ends_at': trial_end.isoformat(),
+                                'plan_name': plan.name,
+                            },
+                            is_priority=True,
+                        )
+                    except Exception:
+                        logger.exception('Failed to send webhook trial start notification for company %s', company.id)
+
+                    if not txn.subscription_id:
+                        txn.subscription = subscription
+                        txn.save(update_fields=['subscription', 'updated_at'])
+
+                    logger.info(f"[WEBHOOK] [COMPLETE] Started trial lifecycle for {reference}")
+                    return
                 
                 if is_new_subscription:
                     subscription = CompanySubscription.objects.create(

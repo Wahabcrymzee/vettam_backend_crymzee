@@ -745,6 +745,68 @@ class TrialSubscriptionApiFlowTests(APITestCase):
             ).exists()
         )
 
+    @patch('api.subscriptions.paystack.PaystackAPI.verify_webhook_signature')
+    def test_webhook_charge_success_trial_authorization_starts_trial(self, mock_verify_webhook_signature):
+        reference = 'TRIAL-WEBHOOK-REF-001'
+        PaymentTransaction.objects.create(
+            reference=reference,
+            company=self.company,
+            subscription=self.subscription,
+            plan=self.paid_plan,
+            amount='0.00',
+            status=PaymentTransaction.TransactionStatus.PENDING,
+            transaction_type=PaymentTransaction.TransactionType.TRIAL_AUTH_SETUP,
+            initiated_by=self.user,
+        )
+
+        mock_verify_webhook_signature.return_value = True
+        payload = {
+            'event': 'charge.success',
+            'data': {
+                'reference': reference,
+                'status': 'success',
+                'authorization': {
+                    'authorization_code': 'AUTH_webhook_trial_123',
+                    'signature': 'SIG_webhook_trial_123',
+                    'reusable': True,
+                    'last4': '1111',
+                    'exp_month': '09',
+                    'exp_year': '2031',
+                    'brand': 'visa',
+                },
+                'customer': {
+                    'customer_code': 'CUS_webhook_trial_123',
+                },
+            },
+        }
+
+        response = self.client.post(
+            '/api/subscriptions/webhook/',
+            data=json.dumps(payload),
+            content_type='application/json',
+            HTTP_X_PAYSTACK_SIGNATURE='valid-signature',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.subscription.refresh_from_db()
+
+        self.assertEqual(self.subscription.status, CompanySubscription.SubscriptionStatus.TRIAL)
+        self.assertTrue(self.subscription.is_trial)
+        self.assertTrue(self.subscription.is_user_before_trialed)
+        self.assertEqual(self.subscription.plan_id, self.paid_plan.id)
+        self.assertEqual(self.subscription.authorization_code, 'AUTH_webhook_trial_123')
+        self.assertEqual(self.subscription.authorization_signature, 'SIG_webhook_trial_123')
+        self.assertEqual(self.subscription.paystack_customer_code, 'CUS_webhook_trial_123')
+        self.assertIsNotNone(self.subscription.trial_started_at)
+        self.assertIsNotNone(self.subscription.trial_ends_at)
+        self.assertEqual(self.subscription.next_billing_date, self.subscription.trial_ends_at)
+        self.assertEqual(self.subscription.next_payment_date, self.subscription.trial_ends_at)
+        self.assertEqual(self.subscription.end_date, self.subscription.trial_ends_at)
+
+        txn = PaymentTransaction.objects.get(reference=reference)
+        self.assertEqual(txn.status, PaymentTransaction.TransactionStatus.SUCCESS)
+        self.assertEqual(txn.subscription_id, self.subscription.id)
+
     @patch('api.subscriptions.paystack.PaystackAPI.verify_transaction')
     def test_verify_trial_authorization_rejects_non_reusable_card(self, mock_verify_transaction):
         reference = 'TRIAL-AUTH-REF-002'
