@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+import re
 
 from django.db import models
 from django.conf import settings
@@ -143,6 +144,22 @@ class SubscriptionPlan(BaseModel):
         BillingInterval.SEMI_ANNUAL: 180,
         BillingInterval.ANNUAL: 365,
     }
+
+    FEATURE_NAME_ALIASES = {
+        "advanced_employee_profiles": "advanced_profiles",
+        "basic_employee_profiles": "basic_profiles",
+        "employment_history_tracking": "employment_history_tracking",
+        "unlimited_employees": "unlimited_employees",
+    }
+
+    @classmethod
+    def normalize_feature_name(cls, feature_name):
+        """Normalize stored/display feature labels into stable capability keys."""
+        if not feature_name:
+            return ""
+
+        normalized = re.sub(r"[^a-z0-9]+", "_", str(feature_name).strip().lower()).strip("_")
+        return cls.FEATURE_NAME_ALIASES.get(normalized, normalized)
     
     def get_billing_cycle_days(self):
         """Number of days in this plan's billing cycle (defaults to 30 if unknown)."""
@@ -211,6 +228,41 @@ class SubscriptionPlan(BaseModel):
         if not other_plan:
             return False
         return self.compare_to(other_plan) == self.PlanChangeType.LATERAL
+    
+    def has_feature(self, feature_name):
+        """
+        Check if this plan includes the given feature.
+        Features are stored as a list in the features JSON field.
+        
+        Args:
+            feature_name: The feature to check for (e.g., 'employment_history_tracking')
+        
+        Returns:
+            bool: True if the plan has this feature, False otherwise
+        """
+        normalized_feature = self.normalize_feature_name(feature_name)
+        available_features = {
+            self.normalize_feature_name(feature)
+            for feature in (self.features or [])
+            if feature
+        }
+        return normalized_feature in available_features
+    
+    def get_enabled_features(self):
+        """
+        Return a dictionary mapping feature names to boolean True.
+        Useful for API responses that need to show which features are enabled.
+        
+        Returns:
+            dict: e.g., {'employment_history_tracking': True, 'performance_reviews': True}
+        """
+        if not self.features:
+            return {}
+        return {
+            self.normalize_feature_name(feature): True
+            for feature in self.features
+            if feature
+        }
     
     @classmethod
     def get_upgrade_options(cls, current_plan):
@@ -401,6 +453,21 @@ class CompanySubscription(BaseModel):
         if not self.plan:
             return False
         return self.current_employee_count > self.plan.max_employees
+    
+    def has_access(self, feature_name):
+        """
+        Check if this company subscription has access to a specific feature.
+        This is the main entry point for feature-based access control.
+        
+        Args:
+            feature_name: The feature to check for (e.g., 'employment_history_tracking')
+        
+        Returns:
+            bool: True if the subscription's plan has this feature, False otherwise
+        """
+        if not self.plan:
+            return False
+        return self.plan.has_feature(feature_name)
     
     def has_pending_downgrade(self):
         """Check if subscription has a pending downgrade scheduled"""

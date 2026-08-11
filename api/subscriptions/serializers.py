@@ -34,13 +34,14 @@ class SubscriptionPlanSerializer(serializers.ModelSerializer):
     promotional_max_subscriptions = serializers.SerializerMethodField()
     promotional_remaining_slots = serializers.SerializerMethodField()
     promotional_limit_reached = serializers.SerializerMethodField()
+    capabilities = serializers.SerializerMethodField()
     
     class Meta:
         model = SubscriptionPlan
         fields = [
             'id', 'name', 'plan_type', 'plan_type_display',
             'billing_interval', 'billing_interval_display',
-            'description', 'features', 'max_employees', 
+            'description', 'features', 'capabilities', 'max_employees', 
             'price', 'display_price', 'is_active', 
             'promotional_subscriptions_taken', 'promotional_max_subscriptions',
             'promotional_remaining_slots', 'promotional_limit_reached',
@@ -73,6 +74,14 @@ class SubscriptionPlanSerializer(serializers.ModelSerializer):
 
     def get_promotional_limit_reached(self, obj):
         return self._promo_stats()['reached']
+    
+    def get_capabilities(self, obj):
+        """
+        Return a dictionary mapping feature names to boolean True.
+        This allows the frontend to easily check capabilities.
+        Example: {'employment_history_tracking': True, 'performance_reviews': True}
+        """
+        return obj.get_enabled_features()
 
 
 class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
@@ -87,12 +96,13 @@ class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
     promotional_max_subscriptions = serializers.SerializerMethodField()
     promotional_remaining_slots = serializers.SerializerMethodField()
     promotional_limit_reached = serializers.SerializerMethodField()
+    capabilities = serializers.SerializerMethodField()
     
     class Meta:
         model = SubscriptionPlan
         fields = [
             'id', 'name', 'plan_type', 'plan_type_display', 'billing_interval', 'billing_interval_display',
-            'description', 'features', 'max_employees', 
+            'description', 'features', 'capabilities', 'max_employees', 
             'price', 'display_price', 'paystack_plan_code',
             'promotional_subscriptions_taken', 'promotional_max_subscriptions',
             'promotional_remaining_slots', 'promotional_limit_reached',
@@ -125,6 +135,14 @@ class AdminSubscriptionPlanSerializer(serializers.ModelSerializer):
 
     def get_promotional_limit_reached(self, obj):
         return self._promo_stats()['reached']
+    
+    def get_capabilities(self, obj):
+        """
+        Return a dictionary mapping feature names to boolean True.
+        This allows the admin to easily see and manage capabilities.
+        Example: {'employment_history_tracking': True, 'performance_reviews': True}
+        """
+        return obj.get_enabled_features()
     
     def validate_price(self, value):
         """Validate that price is positive"""
@@ -227,6 +245,7 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
     employee_usage = serializers.SerializerMethodField()
     pending_downgrade = serializers.SerializerMethodField()
     has_pending_downgrade = serializers.ReadOnlyField()
+    capabilities = serializers.SerializerMethodField()
     
     class Meta:
         model = CompanySubscription
@@ -236,7 +255,7 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
             'trial_days_remaining', 'start_date', 'end_date',
             'next_payment_date', 'next_billing_date', 'last_payment_date',
             'current_employee_count', 'days_until_renewal', 'employee_usage',
-            'pending_downgrade', 'has_pending_downgrade', 'created_at', 'updated_at'
+            'pending_downgrade', 'has_pending_downgrade', 'capabilities', 'created_at', 'updated_at'
         ]
         read_only_fields = [
             'id', 'company_name', 'plan', 'status', 'is_active',
@@ -292,6 +311,16 @@ class CompanySubscriptionSerializer(serializers.ModelSerializer):
             'scheduled_date': obj.scheduled_downgrade_date,
             'days_until_downgrade': days_until_downgrade
         }
+    
+    def get_capabilities(self, obj):
+        """
+        Return available capabilities for this subscription.
+        Maps feature names to boolean True if available.
+        This helps frontend show what the company can access.
+        """
+        if not obj.plan:
+            return {}
+        return obj.plan.get_enabled_features()
 
 
 class PaymentTransactionSerializer(serializers.ModelSerializer):
