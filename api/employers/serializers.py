@@ -666,6 +666,41 @@ class EmployeeDetailSerializer(serializers.ModelSerializer):
         return _ReviewSerializer(qs, many=True).data
 
 
+class EmployerEmployeeEmploymentHistorySerializer(serializers.ModelSerializer):
+    """Serializer for previous employment records shown to employer on employee detail page."""
+
+    company = serializers.SerializerMethodField()
+    employment_type_display = serializers.CharField(
+        source="get_employment_type_display", read_only=True
+    )
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+
+    class Meta:
+        model = EmploymentRecord
+        fields = (
+            "id",
+            "company",
+            "department",
+            "designation",
+            "employment_type",
+            "employment_type_display",
+            "salary",
+            "start_date",
+            "end_date",
+            "status",
+            "status_display",
+            "offboard_review",
+        )
+
+    def get_company(self, obj):
+        return {
+            "id": obj.company_id,
+            "company_name": obj.company.company_name,
+            "city": obj.company.city,
+            "country": obj.company.country,
+        }
+
+
 # ---------------------------------------------------------------------------
 # Offboard Employee
 # ---------------------------------------------------------------------------
