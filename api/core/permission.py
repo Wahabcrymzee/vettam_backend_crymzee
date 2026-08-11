@@ -46,3 +46,64 @@ class IsDjangoStaffUser(permissions.BasePermission):
 
     def has_permission(self, request, view):
         return bool(request.user and request.user.is_authenticated and request.user.is_staff)
+
+
+class HasPlanFeature(permissions.BasePermission):
+    """
+    Permission class to check if the authenticated user's company subscription
+    has access to a specific plan feature.
+    
+    Usage in a view:
+        permission_classes = [IsAuthenticated, HasPlanFeature('employment_history_tracking')]
+    
+    Or dynamically:
+        permission_classes = [IsAuthenticated]
+        def get_permissions(self):
+            perms = super().get_permissions()
+            feature = self.kwargs.get('feature', None)
+            if feature:
+                perms.append(HasPlanFeature(feature))
+            return perms
+    """
+    message = {"permission": ["This feature is not available in your current plan."]}
+
+    def __init__(self, feature_name=None):
+        """
+        Initialize with the feature name to check.
+        
+        Args:
+            feature_name: The feature to require access to (e.g., 'employment_history_tracking')
+        """
+        super().__init__()
+        self.feature_name = feature_name
+
+    def has_permission(self, request, view):
+        """
+        Check if the user's company has access to the required feature.
+        """
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        # Try to get company from user (employer/admin user)
+        company = getattr(request.user, "company", None)
+        
+        # If no company directly on user, try to get it through the user's profile
+        if not company:
+            employer_profile = getattr(request.user, "employer_profile", None)
+            if employer_profile:
+                company = employer_profile.company
+        
+        if not company:
+            return False
+
+        subscription = getattr(company, "subscription", None)
+        if not subscription:
+            return False
+
+        # If no specific feature is required, allow access
+        if not self.feature_name:
+            return True
+
+        # Check if subscription has the required feature
+        return subscription.has_access(self.feature_name)
+

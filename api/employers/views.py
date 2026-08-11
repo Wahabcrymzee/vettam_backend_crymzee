@@ -6,6 +6,8 @@ from django.utils import timezone
 from rest_framework import filters
 from rest_framework.decorators import action
 from rest_framework.mixins import ListModelMixin
+from rest_framework.response import Response
+from rest_framework import status
 
 from api.core import helper
 from api.core.mixin import GenericDotsViewSet
@@ -16,6 +18,7 @@ from api.employers.serializers import (
     CompanyEmployeeRecordSerializer,
     CreateEmployeeReviewSerializer,
     EmployeeDetailSerializer,
+    EmployerEmployeeEmploymentHistorySerializer,
     EmployerActivitySerializer,
     EmployerDashboardTopPerformerSerializer,
     EmployeeLookupSerializer,
@@ -311,6 +314,64 @@ class EmployerEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
         )
         serializer = EmployeeDetailSerializer(record, context={"request": request})
         return helper.SuccessResponse(serializer.data)
+
+    @action(detail=True, methods=["GET"], url_path="employment-history")
+    def employment_history(self, request, pk=None):
+        """
+        Return current employment details plus previous employment records for
+        the employee represented by this company's employment record.
+        """
+        company = request.user.companies.first()
+        record = get_object_or_404(
+            EmploymentRecord.objects.select_related("employee", "company"),
+            pk=pk,
+            company=company,
+        )
+
+        subscription = getattr(company, "subscription", None)
+        if not subscription or not subscription.has_access("employment_history_tracking"):
+            return Response(
+                {
+                    "detail": "Employment history tracking is not available in your current plan.",
+                    "feature": "employment_history_tracking",
+                    "available_in_plans": ["Professional", "Enterprise"],
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        current_record_serializer = EmployerEmployeeEmploymentHistorySerializer(
+            record,
+            context={"request": request},
+        )
+
+        previous_records = (
+            EmploymentRecord.objects
+            .filter(employee=record.employee)
+            .exclude(pk=record.pk)
+            .filter(
+                Q(status__in=[
+                    EmploymentRecord.Status.OFFBOARDED,
+                    EmploymentRecord.Status.RESIGNED,
+                    EmploymentRecord.Status.TERMINATED,
+                ]) | Q(end_date__isnull=False)
+            )
+            .select_related("company")
+            .order_by("-start_date", "-id")
+        )
+
+        serializer = EmployerEmployeeEmploymentHistorySerializer(
+            previous_records,
+            many=True,
+            context={"request": request},
+        )
+        return helper.SuccessResponse(
+            {
+                "employee_id": record.employee_id,
+                "employment_record_id": record.id,
+                "current_employment": current_record_serializer.data,
+                "history": serializer.data,
+            }
+        )
 
 
 class EmployerCreateReviewViewSet(GenericDotsViewSet):

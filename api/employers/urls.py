@@ -14,5 +14,6 @@ urlpatterns = [
     path("disputes/<int:pk>/messages/", views.EmployerDisputeListViewSet.as_view({"get": "messages"}), name="employer-dispute-messages"),
     path("employees/<int:pk>/offboard/", views.EmployerEmployeeViewSet.as_view({"patch": "offboard"}), name="employer-offboard-employee"),
     path("employees/<int:pk>/detail/", views.EmployerEmployeeViewSet.as_view({"get": "retrieve_detail"}), name="employer-employee-detail"),
+    path("employees/<int:pk>/employment-history/", views.EmployerEmployeeViewSet.as_view({"get": "employment_history"}), name="employer-employee-employment-history"),
     path("bank-details/", views.EmployerBankDetailViewSet.as_view({"get": "retrieve"}), name="employer-bank-details"),
 ]
