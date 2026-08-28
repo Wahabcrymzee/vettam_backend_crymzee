@@ -254,7 +254,7 @@ class EmployeeRegistrationSerializer(serializers.ModelSerializer):
         if User.objects.filter(phone_number=phone_number, role=User.Role.EMPLOYEE).exists():
             raise DotsValidationError({"phone_number": ["This Phone number already exists."]})
         if EmployeeProfile.objects.filter(nin_number=attrs["nin_number"]).exists():
-            raise DotsValidationError({"nin_number": ["This NIN is already in use."]})
+            raise DotsValidationError({"nin_number": ["This NIN already exists. Please enter a unique NIN number."]})
 
         attrs["_otp"] = otp
         return attrs

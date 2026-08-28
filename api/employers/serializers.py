@@ -143,7 +143,7 @@ class EmployerAddEmployeeSerializer(serializers.Serializer):
         if User.objects.filter(phone_number=phone_number, role=User.Role.EMPLOYEE).exists():
             raise DotsValidationError({"phone_number": ["An employee with this phone number already exists."]})
         if EmployeeProfile.objects.filter(nin_number=nin_number).exists():
-            raise DotsValidationError({"nin_number": ["This NIN is already in use."]})
+            raise DotsValidationError({"nin_number": ["NIN already exists. Please enter a unique NIN number."]})
 
         # Validate bank details if provided
         bank_fields = ["bank_name", "account_name", "account_number", "account_type"]
