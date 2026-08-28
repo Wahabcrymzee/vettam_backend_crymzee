@@ -396,7 +396,7 @@ class CompanySubscriptionViewSet(ListModelMixin, RetrieveModelMixin, GenericDots
 
             reference = f"TRIAL-AUTH-{company.id}-{uuid.uuid4().hex[:12].upper()}"
             paystack_service = PaystackService()
-            verification_amount = paystack_service.get_trial_authorization_setup_amount()
+            verification_amount = new_plan.price if new_plan.plan_type == SubscriptionPlan.PlanType.PROMOTIONAL else paystack_service.get_trial_authorization_setup_amount()
             payment_transaction = PaymentTransaction.objects.create(
                 reference=reference,
                 company=company,
