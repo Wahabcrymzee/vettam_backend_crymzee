@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
+from api.employees.models import EmployeeProfile
 from api.support.models import Feedback
 
 User = get_user_model()
@@ -9,6 +10,7 @@ User = get_user_model()
 class ReturnUserSerializer(serializers.ModelSerializer):
     nin_number = serializers.SerializerMethodField()
     full_name = serializers.SerializerMethodField()
+    profile = serializers.SerializerMethodField()
     profile_picture = serializers.SerializerMethodField()
     has_bank_details = serializers.SerializerMethodField()
     has_feedbacked = serializers.SerializerMethodField()
@@ -26,6 +28,7 @@ class ReturnUserSerializer(serializers.ModelSerializer):
             "created_at",
             "nin_number",
             "full_name",
+            "profile",
             "profile_picture",
             "has_bank_details",
             "has_feedbacked",
@@ -41,6 +44,14 @@ class ReturnUserSerializer(serializers.ModelSerializer):
         if obj.role == User.Role.EMPLOYEE and hasattr(obj, "employee_profile"):
             return obj.employee_profile.full_name
         return None
+
+    def get_profile(self, obj):
+        if obj.role != User.Role.EMPLOYEE:
+            return None
+        employee_profile = getattr(obj, "employee_profile", None)
+        if employee_profile is None:
+            return None
+        return EmployeeProfileSerializer(employee_profile).data
 
     def get_profile_picture(self, obj):
         if obj.role == User.Role.EMPLOYEE and hasattr(obj, "employee_profile"):
@@ -85,6 +96,40 @@ class ReturnUserSerializer(serializers.ModelSerializer):
                 'next_billing_date': subscription.next_billing_date,
             }
         return None
+
+
+class EmployeeProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EmployeeProfile
+        fields = ["first_name", "last_name", "designation", "industry"]
+        extra_kwargs = {
+            "first_name": {"required": False},
+            "last_name": {"required": False},
+            "designation": {"required": False},
+            "industry": {"required": False},
+        }
+
+
+class UpdateMeSerializer(serializers.Serializer):
+    profile = EmployeeProfileSerializer(required=False)
+    profile_picture = serializers.ImageField(required=False)
+
+    def update(self, instance, validated_data):
+        employee_profile = instance.employee_profile
+        profile_data = validated_data.pop("profile", {})
+        update_fields = []
+
+        for field, value in profile_data.items():
+            setattr(employee_profile, field, value)
+            update_fields.append(field)
+
+        if "profile_picture" in validated_data:
+            employee_profile.profile_picture = validated_data["profile_picture"]
+            update_fields.append("profile_picture")
+
+        if update_fields:
+            employee_profile.save(update_fields=update_fields)
+        return instance
 
 
 class UpdateProfilePictureSerializer(serializers.Serializer):

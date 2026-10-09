@@ -28,6 +28,8 @@ class EmployeeDashboardSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "full_name",
+            "first_name",
+            "last_name",
             "profile_picture",
             "email",
             "phone_number",
