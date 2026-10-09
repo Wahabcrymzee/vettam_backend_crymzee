@@ -33,7 +33,6 @@
       "features": [
         "Up to 10 employees",
         "Basic employee profiles",
-        "Employment history tracking",
         "Basic reporting",
         "Email support",
         "Mobile app access"
@@ -57,7 +56,6 @@
       "features": [
         "Up to 10 employees",
         "Basic employee profiles",
-        "Employment history tracking",
         "Basic reporting",
         "Email support",
         "Mobile app access"
@@ -81,7 +79,6 @@
       "features": [
         "Up to 10 employees",
         "Basic employee profiles",
-        "Employment history tracking",
         "Basic reporting",
         "Email support",
         "Mobile app access"
@@ -290,6 +287,7 @@
       "description": "This is promotional plan",
       "features": [
         "All features unlocked",
+        "Employment history tracking",
         "Unlimited employees",
         "Priority support",
         "Advanced analytics",
@@ -313,6 +311,7 @@
       "description": "This is promotional plan",
       "features": [
         "All features unlocked",
+        "Employment history tracking",
         "Unlimited employees",
         "Priority support",
         "Advanced analytics",
@@ -336,6 +335,7 @@
       "description": "This is promotional plan",
       "features": [
         "All features unlocked",
+        "Employment history tracking",
         "Unlimited employees",
         "Priority support",
         "Advanced analytics",

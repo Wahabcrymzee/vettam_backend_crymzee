@@ -11,7 +11,7 @@ from api.employment.serializers import WorkHistorySerializer
 
 class WorkHistoryViewSet(ListModelMixin, GenericDotsViewSet):
     serializer_class = WorkHistorySerializer
-    permission_classes = [IsAuthenticated, IsEmployee]
+    permission_classes = [IsEmployee]
 
     def get_queryset(self):
         return (
@@ -47,17 +47,4 @@ class WorkHistoryViewSet(ListModelMixin, GenericDotsViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        # Check if company's subscription has the required feature
-        subscription = getattr(employment.company, 'subscription', None)
-        if not subscription or not subscription.has_access('employment_history_tracking'):
-            return Response(
-                {
-                    "detail": "Employment history tracking is not available in your current plan.",
-                    "feature": "employment_history_tracking",
-                    "available_in_plans": ["Professional", "Enterprise"]
-                },
-                status=status.HTTP_403_FORBIDDEN
-            )
-        
         return super().list(request, *args, **kwargs)
-
