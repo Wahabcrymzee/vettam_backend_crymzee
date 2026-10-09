@@ -28,6 +28,8 @@ class ReturnUserSerializer(serializers.ModelSerializer):
             "created_at",
             "nin_number",
             "full_name",
+            "first_name",
+            "last_name",
             "profile",
             "profile_picture",
             "has_bank_details",
@@ -43,6 +45,16 @@ class ReturnUserSerializer(serializers.ModelSerializer):
     def get_full_name(self, obj):
         if obj.role == User.Role.EMPLOYEE and hasattr(obj, "employee_profile"):
             return obj.employee_profile.full_name
+        return None
+
+    def get_first_name(self, obj):
+        if obj.role == User.Role.EMPLOYEE and hasattr(obj, "employee_profile"):
+            return obj.employee_profile.first_name
+        return None
+
+    def get_last_name(self, obj):
+        if obj.role == User.Role.EMPLOYEE and hasattr(obj, "employee_profile"):
+            return obj.employee_profile.last_name
         return None
 
     def get_profile(self, obj):
