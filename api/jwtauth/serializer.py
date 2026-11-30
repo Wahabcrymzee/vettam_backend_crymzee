@@ -18,6 +18,7 @@ from api.core.validators import (
     validate_registration_number,
 )
 from api.employees.models import EmployeeProfile
+from api.employees.services import account_lifecycle
 from api.jwtauth.models import OTP
 from api.users.validators import validate_international_mobile
 
@@ -48,11 +49,11 @@ class OTPSerializer(serializers.Serializer):
         role = attrs["role"]
 
         if otp_type == OTPtypes.FORGOT_PASSWORD.value:
-            if not User.objects.filter(email=identifier, role=role).exists():
+            if not User.objects.active_identity().filter(email=identifier, role=role).exists():
                 raise DotsValidationError({"user": ["User with this email does not exist."]})
         
         if otp_type == OTPtypes.CREATE_USER.value:
-             if User.objects.filter(email=identifier, role=role).exists():
+             if User.objects.active_identity().filter(email=identifier, role=role).exists():
                 raise DotsValidationError({"user": ["User with this email already exists."]})
 
         otp_time_limit = timezone.now() - timedelta(minutes=1)
@@ -248,13 +249,25 @@ class EmployeeRegistrationSerializer(serializers.ModelSerializer):
 
         if not compare_digest(attrs["password"], attrs["confirm_password"]):
             raise DotsValidationError({"confirm_password": ["Passwords do not match."]})
-        if User.objects.filter(email=email, role=User.Role.EMPLOYEE).exists():
+        # Accounts closed by their owner don't reserve their email / phone.
+        identities = User.objects.active_identity()
+        if identities.filter(email=email, role=User.Role.EMPLOYEE).exists():
             raise DotsValidationError({"email": ["This email is already registered."]})
         phone_number = attrs["phone_number"]
-        if User.objects.filter(phone_number=phone_number, role=User.Role.EMPLOYEE).exists():
+        if identities.filter(phone_number=phone_number, role=User.Role.EMPLOYEE).exists():
             raise DotsValidationError({"phone_number": ["This Phone number already exists."]})
-        if EmployeeProfile.objects.filter(nin_number=attrs["nin_number"]).exists():
-            raise DotsValidationError({"nin_number": ["This NIN already exists. Please enter a unique NIN number."]})
+
+        attrs["nin_number"] = account_lifecycle.normalize_nin(attrs["nin_number"])
+        existing_profile = (
+            EmployeeProfile.objects.select_related("user")
+            .filter(nin_number=attrs["nin_number"])
+            .first()
+        )
+        if existing_profile is not None:
+            if not existing_profile.user.is_deleted:
+                raise DotsValidationError({"nin_number": ["This NIN already exists. Please enter a unique NIN number."]})
+            # NIN of a closed account: the view turns this into a rejoin request.
+            attrs["_rejoin_profile"] = existing_profile
 
         attrs["_otp"] = otp
         return attrs
@@ -523,7 +536,15 @@ class EmployeeLoginSerializer(BaseLoginSerializer):
         ref_name = "Employee_Login"
 
     def validate(self, attrs):
-        validate_attrs = super().validate(attrs)
+        try:
+            validate_attrs = super().validate(attrs)
+        except DotsValidationError:
+            rejoin_error = account_lifecycle.get_rejoin_login_error(
+                attrs.get("email", ""), attrs.get("password", "")
+            )
+            if rejoin_error is not None:
+                raise rejoin_error
+            raise
         if self.user.role != User.Role.EMPLOYEE:
             raise DotsValidationError({"credentials": ["Invalid employee credentials."]})
         profile = getattr(self.user, "employee_profile", None)

@@ -53,3 +53,18 @@ def send_employee_welcome_email(employee_profile, email: str, raw_password: str)
     msg = EmailMultiAlternatives(subject, text_content, from_email, recipient_list)
     msg.attach_alternative(html_content, "text/html")
     _send_async(msg)
+
+
+def send_templated_email(*, to, subject: str, template: str, context: dict):
+    """Render an HTML template and send it (plain-text fallback derived from the HTML)."""
+    recipients = [to] if isinstance(to, str) else list(to)
+    recipients = [r for r in recipients if r]
+    if not recipients:
+        return
+
+    html_content = render_to_string(template, context)
+    text_content = strip_tags(html_content)
+
+    msg = EmailMultiAlternatives(subject, text_content, settings.EMAIL_HOST_USER, recipients)
+    msg.attach_alternative(html_content, "text/html")
+    _send_async(msg)

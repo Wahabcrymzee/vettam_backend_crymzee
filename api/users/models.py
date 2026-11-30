@@ -32,12 +32,27 @@ class CustomUserManager(BaseUserManager):
             raise ValueError("Superuser must have is_superuser=True.")
         return self.create_user(username, password, **extra_fields)
 
+    def active_identity(self):
+        """
+        Users whose email/phone still count as "taken".
+
+        Accounts closed by their owner (soft-deleted) keep their email and phone
+        on record for audit/rejoin review, but those values are free to be used
+        again, so uniqueness checks must go through this queryset.
+        """
+        return self.get_queryset().exclude(account_status=User.AccountStatus.DELETED)
+
 
 class User(AbstractUser, PermissionsMixin):
     class Role(models.TextChoices):
         ADMIN = "admin", _("Admin")
         EMPLOYEE = "employee", _("Employee")
         EMPLOYER = "employer", _("Employer")
+
+    class AccountStatus(models.TextChoices):
+        ACTIVE = "active", _("Active")
+        DEACTIVATED = "deactivated", _("Deactivated")  # by an admin
+        DELETED = "deleted", _("Deleted")  # closed by the account owner (soft delete)
 
     first_name = None
     last_name = None
@@ -51,6 +66,8 @@ class User(AbstractUser, PermissionsMixin):
     is_staff = models.BooleanField(default=False)
     is_superuser = models.BooleanField(default=False)
     is_notification_enabled = models.BooleanField(default=True)
+    account_status = models.CharField(max_length=CharFieldSizes.SMALL, choices=AccountStatus.choices, default=AccountStatus.ACTIVE, db_index=True)
+    deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now, null=True)
 
@@ -59,7 +76,15 @@ class User(AbstractUser, PermissionsMixin):
     objects = CustomUserManager()
 
     class Meta:
-        unique_together = [("email", "role")]
+        constraints = [
+            # Closed (soft-deleted) accounts keep their email on record but don't
+            # reserve it, so uniqueness only applies to the other accounts.
+            models.UniqueConstraint(
+                fields=["email", "role"],
+                condition=~models.Q(account_status="deleted"),
+                name="unique_email_role_for_open_accounts",
+            ),
+        ]
         ordering = ["id"]
         db_table = "users"
 
@@ -69,6 +94,10 @@ class User(AbstractUser, PermissionsMixin):
 
     def __str__(self):
         return f"{self.email} | {self.role}"
+
+    @property
+    def is_deleted(self):
+        return self.account_status == self.AccountStatus.DELETED
 
 
 class ResponseMessage(GlobalResponseMessages):

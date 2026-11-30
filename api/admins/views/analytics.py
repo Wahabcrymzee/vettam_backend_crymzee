@@ -177,7 +177,7 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
         ).count()
 
         # Staff (employees)
-        total_staff = EmployeeProfile.objects.count()
+        total_staff = EmployeeProfile.objects.exclude(user__account_status="deleted").count()
         new_staff = EmployeeProfile.objects.filter(created_at__gte=start).count()
         prev_staff = EmployeeProfile.objects.filter(
             created_at__gte=prev_start, created_at__lt=start
@@ -327,7 +327,7 @@ class AdminAnalyticsViewSet(GenericDotsViewSet):
         """Staff / employee analytics."""
         range_param, now, start, prev_start = self._parse_range(request)
 
-        total = EmployeeProfile.objects.count()
+        total = EmployeeProfile.objects.exclude(user__account_status="deleted").count()
         active = EmploymentRecord.objects.filter(
             status=EmploymentRecord.Status.ACTIVE
         ).values("employee").distinct().count()

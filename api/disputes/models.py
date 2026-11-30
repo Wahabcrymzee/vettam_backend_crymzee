@@ -15,6 +15,7 @@ class Dispute(BaseModel):
         URGENT = "urgent", _("Urgent")
         RESOLVED = "resolved", _("Resolved")
         REJECTED = "rejected", _("Rejected")
+        WITHDRAWN = "withdrawn", _("Withdrawn")
 
     class Priority(models.TextChoices):
         LOW = "low", _("Low")

@@ -13,6 +13,7 @@ from api.core.sendmail import send_confirmation_code
 from api.disputes.models import Dispute, DisputeMessage
 from api.employees.serializers import (
     BankDetailSerializer,
+    DeleteAccountSerializer,
     ChangeEmailConfirmSerializer,
     ChangeEmailRequestSerializer,
     EmployeeDashboardSerializer,
@@ -22,6 +23,7 @@ from api.employees.serializers import (
     UpdateBankDetailSerializer,
     UpdatePhoneSerializer,
 )
+from api.employees.services import account_lifecycle
 from api.jwtauth.models import OTP
 from api.notifications.models import Notification
 from api.notifications.services import notify_user
@@ -213,3 +215,23 @@ class EmployeeDisputeViewSet(GenericDotsViewSet):
         serializer = EmployeeDisputeMessageSerializer(queryset, many=True, context={"request": request})
         return helper.SuccessResponse({"data": serializer.data})
 
+
+
+class EmployeeAccountDeletionViewSet(GenericDotsViewSet):
+    """Employee self-service account closure (soft delete)."""
+    permission_classes = [IsAuthenticated, IsEmployee]
+    serializer_class = DeleteAccountSerializer
+
+    def preview(self, request, *args, **kwargs):
+        """What will happen if the employee closes their account."""
+        return helper.SuccessResponse(account_lifecycle.get_deletion_preview(request.user))
+
+    def delete_account(self, request, *args, **kwargs):
+        serializer = DeleteAccountSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        account_lifecycle.delete_employee_account(
+            user=request.user,
+            password=serializer.validated_data["password"],
+            reason=serializer.validated_data.get("reason"),
+        )
+        return helper.SuccessResponse({"message": "Your account has been closed."})

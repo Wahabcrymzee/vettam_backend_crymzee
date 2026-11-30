@@ -1,6 +1,6 @@
 from django.urls import path
 
-from api.admins.views import auth, invitations, dashboard, companies, employees, disputes, activity_logs, analytics, support
+from api.admins.views import auth, invitations, dashboard, companies, employees, disputes, activity_logs, analytics, support, rejoin_requests
 
 urlpatterns = [
     # Authentication & Profile
@@ -225,5 +225,27 @@ urlpatterns = [
         "support/tickets/<int:pk>/close/",
         support.AdminSupportTicketViewSet.as_view({"post": "close"}),
         name="admin-support-ticket-close"
+    ),
+
+    # Employee rejoin requests (closed accounts)
+    path(
+        "rejoin-requests/",
+        rejoin_requests.AdminRejoinRequestViewSet.as_view({"get": "list"}),
+        name="admin-rejoin-requests"
+    ),
+    path(
+        "rejoin-requests/<int:pk>/",
+        rejoin_requests.AdminRejoinRequestViewSet.as_view({"get": "retrieve"}),
+        name="admin-rejoin-request-detail"
+    ),
+    path(
+        "rejoin-requests/<int:pk>/approve/",
+        rejoin_requests.AdminRejoinRequestViewSet.as_view({"post": "approve"}),
+        name="admin-rejoin-request-approve"
+    ),
+    path(
+        "rejoin-requests/<int:pk>/reject/",
+        rejoin_requests.AdminRejoinRequestViewSet.as_view({"post": "reject"}),
+        name="admin-rejoin-request-reject"
     ),
 ]

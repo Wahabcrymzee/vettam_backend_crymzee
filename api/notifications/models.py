@@ -37,6 +37,10 @@ class Notification(models.Model):
         EMPLOYEE_ADDED = "employee_added", "Employee Added"
         EMPLOYEE_REMOVED = "employee_removed", "Employee Removed"
         EMPLOYEE_HISTORY_UPDATED = "employee_history_updated", "Employee History Updated"
+        EMPLOYEE_ACCOUNT_CLOSED = "employee_account_closed", "Employee Account Closed"
+
+        # Account lifecycle (admin)
+        REJOIN_REQUESTED = "rejoin_requested", "Rejoin Request Submitted"
         
         # Admin actions
         ADMIN_ACTION = "admin_action", "Admin Action"
@@ -69,10 +73,12 @@ class Notification(models.Model):
         NotificationType.EMPLOYEE_ADDED,
         NotificationType.EMPLOYEE_REMOVED,
         NotificationType.EMPLOYEE_HISTORY_UPDATED,
+        NotificationType.EMPLOYEE_ACCOUNT_CLOSED,
     )
     ADMIN_STAT_TYPES = (
         NotificationType.ADMIN_ACTION,
         NotificationType.SYSTEM,
+        NotificationType.REJOIN_REQUESTED,
     )
     STAT_CATEGORIES = (
         ("disputes", DISPUTE_STAT_TYPES),

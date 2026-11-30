@@ -15,6 +15,7 @@ class EmploymentRecord(BaseModel):
         OFFBOARDED = "offboarded", _("Offboarded")
         RESIGNED = "resigned", _("Resigned")
         TERMINATED = "terminated", _("Terminated")
+        ACCOUNT_CLOSED = "account_closed", _("Account Closed")
 
     employee = models.ForeignKey(
         "employees.EmployeeProfile",

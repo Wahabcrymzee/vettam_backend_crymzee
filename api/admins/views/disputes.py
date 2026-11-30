@@ -77,7 +77,11 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
     def partial_update(self, request, pk=None):
         """Update dispute status and priority"""
         dispute = get_object_or_404(Dispute, pk=pk)
-        
+        if dispute.status == Dispute.Status.WITHDRAWN:
+            raise DotsValidationError({
+                "detail": ["This dispute was withdrawn because the employee closed their account. It is read-only."]
+            })
+
         # Check if dispute is already resolved
         if dispute.status == Dispute.Status.RESOLVED:
             raise DotsValidationError({
@@ -147,7 +151,11 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
     def resolve(self, request, pk=None):
         """Resolve a dispute with final decision"""
         dispute = get_object_or_404(Dispute, pk=pk)
-        
+        if dispute.status == Dispute.Status.WITHDRAWN:
+            raise DotsValidationError({
+                "detail": ["This dispute was withdrawn because the employee closed their account. It is read-only."]
+            })
+
         # Check if already resolved
         if dispute.status == Dispute.Status.RESOLVED:
             return helper.SuccessResponse({
@@ -179,6 +187,10 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
     def urgent(self, request, pk=None):
         """Mark dispute as urgent"""
         dispute = get_object_or_404(Dispute, pk=pk)
+        if dispute.status == Dispute.Status.WITHDRAWN:
+            raise DotsValidationError({
+                "detail": ["This dispute was withdrawn because the employee closed their account. It is read-only."]
+            })
 
         if dispute.status == Dispute.Status.RESOLVED:
             raise DotsValidationError({
@@ -211,7 +223,7 @@ class AdminDisputeViewSet(ListModelMixin, RetrieveModelMixin, GenericDotsViewSet
     def closed(self, request):
         """Get closed disputes (resolved/rejected)"""
         closed_disputes = self.get_queryset().filter(
-            status__in=[Dispute.Status.RESOLVED, Dispute.Status.REJECTED]
+            status__in=[Dispute.Status.RESOLVED, Dispute.Status.REJECTED, Dispute.Status.WITHDRAWN]
         )
         
         # Apply filters to closed disputes
@@ -351,7 +363,11 @@ class AdminDisputeMessageViewSet(GenericDotsViewSet):
         """Send a message to the dispute"""
         # Verify dispute exists
         dispute = get_object_or_404(Dispute, pk=dispute_pk)
-        
+        if dispute.status == Dispute.Status.WITHDRAWN:
+            raise DotsValidationError({
+                "detail": ["This dispute was withdrawn because the employee closed their account. It is read-only."]
+            })
+
         # Check if dispute is resolved
         if dispute.status == Dispute.Status.RESOLVED:
             raise DotsValidationError({

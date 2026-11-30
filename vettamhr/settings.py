@@ -392,6 +392,11 @@ TRIAL_PAYMENT_RETRY_INTERVAL_HOURS = int(os.getenv('TRIAL_PAYMENT_RETRY_INTERVAL
 TRIAL_BILLING_HOUR = int(os.getenv('TRIAL_BILLING_HOUR', '2'))
 TRIAL_ENABLED = os.getenv('TRIAL_ENABLED', 'True').lower() == 'true'
 
+# Employee account deletion / rejoin
+REJOIN_REJECTION_COOLDOWN_DAYS = int(os.getenv('REJOIN_REJECTION_COOLDOWN_DAYS', '7'))
+REJOIN_REQUEST_EXPIRY_DAYS = int(os.getenv('REJOIN_REQUEST_EXPIRY_DAYS', '30'))
+REJOIN_EXPIRY_HOUR = int(os.getenv('REJOIN_EXPIRY_HOUR', '3'))
+
 CELERY_BEAT_SCHEDULE = {
     'check-reviews-due': {
         'task': 'api.notifications.tasks.check_reviews_due',
@@ -412,5 +417,9 @@ CELERY_BEAT_SCHEDULE = {
     'process-trial-subscriptions': {
         'task': 'api.subscriptions.tasks.check_trial_subscriptions_task',
         'schedule': crontab(hour=TRIAL_BILLING_HOUR, minute=0),
+    },
+    'expire-rejoin-requests': {
+        'task': 'api.employees.tasks.expire_rejoin_requests_task',
+        'schedule': crontab(hour=REJOIN_EXPIRY_HOUR, minute=0),
     },
 }

@@ -31,6 +31,7 @@ from api.employers.serializers import (
     ReturnOnboardedEmployeeSerializer,
 )
 from api.employees.models import EmployeeProfile
+from api.employees.services import account_lifecycle
 from api.employees.serializers import EmployeeDisputeMessageSerializer
 from api.employers.models import EmployerActivity
 from api.employment.models import EmploymentRecord
@@ -150,6 +151,8 @@ class EmployeeLookupViewSet(GenericDotsViewSet):
                 {"detail": ["Both nin_number and phone_number are required."]}
             )
 
+        nin_number = account_lifecycle.normalize_nin(nin_number)
+        account_lifecycle.ensure_nin_not_closed(nin_number)
         try:
             employee_profile = EmployeeProfile.objects.select_related("user").get(
                 nin_number=nin_number

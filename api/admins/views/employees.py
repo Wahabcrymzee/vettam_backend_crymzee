@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.db.models import Avg, Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -22,6 +23,10 @@ from api.reviews.models import PerformanceReview
 from api.companies.models import Company
 from api.admins.models import AdminActivityLog
 from api.admins.activity import log_activity
+from api.employees.services import account_lifecycle
+
+
+User = get_user_model()
 
 
 class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
@@ -68,7 +73,11 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
 
     def partial_update(self, request, pk=None):
         """Update employee information"""
-        employee = get_object_or_404(EmployeeProfile, pk=pk)
+        employee = get_object_or_404(EmployeeProfile.objects.select_related("user"), pk=pk)
+        account_lifecycle.ensure_profile_not_closed(
+            employee,
+            message="This employee closed their account. Their details are read-only.",
+        )
         serializer = AdminEmployeeUpdateWithPasswordSerializer(
             employee, data=request.data, partial=True, context={'request': request}
         )
@@ -93,9 +102,12 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
     @action(detail=False, methods=["GET"])
     def stats(self, request):
         """Get employee management statistics"""
-        total_employees = EmployeeProfile.objects.count()
-        
-        # Active/inactive employees
+        closed_employees = EmployeeProfile.objects.filter(
+            user__account_status=User.AccountStatus.DELETED
+        ).count()
+        total_employees = EmployeeProfile.objects.count() - closed_employees
+
+        # Active/inactive employees (closed accounts are counted separately)
         active_employees = EmployeeProfile.objects.filter(
             user__is_active=True
         ).count()
@@ -114,6 +126,7 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
             "total_employees": total_employees,
             "active_employees": active_employees,
             "inactive_employees": inactive_employees,
+            "closed_employees": closed_employees,
             "total_companies": total_companies,
             "average_rating_all_employees": average_rating,
         }
@@ -124,7 +137,11 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
     @action(detail=True, methods=["PATCH"])
     def deactivate(self, request, pk=None):
         """Deactivate employee user account"""
-        employee = get_object_or_404(EmployeeProfile, pk=pk)
+        employee = get_object_or_404(EmployeeProfile.objects.select_related("user"), pk=pk)
+        account_lifecycle.ensure_profile_not_closed(
+            employee,
+            message="This employee closed their account. It is already inactive and read-only.",
+        )
         
         if not employee.user.is_active:
             return helper.SuccessResponse({
@@ -132,7 +149,8 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
             })
         
         employee.user.is_active = False
-        employee.user.save(update_fields=["is_active"])
+        employee.user.account_status = employee.user.AccountStatus.DEACTIVATED
+        employee.user.save(update_fields=["is_active", "account_status"])
 
         log_activity(
             request.user,
@@ -149,7 +167,14 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
     @action(detail=True, methods=["PATCH"])
     def activate(self, request, pk=None):
         """Activate employee user account"""
-        employee = get_object_or_404(EmployeeProfile, pk=pk)
+        employee = get_object_or_404(EmployeeProfile.objects.select_related("user"), pk=pk)
+        account_lifecycle.ensure_profile_not_closed(
+            employee,
+            message=(
+                "This account was closed by the employee and can only be restored through an "
+                "approved rejoin request."
+            ),
+        )
         
         if employee.user.is_active:
             return helper.SuccessResponse({
@@ -157,7 +182,8 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
             })
         
         employee.user.is_active = True
-        employee.user.save(update_fields=["is_active"])
+        employee.user.account_status = employee.user.AccountStatus.ACTIVE
+        employee.user.save(update_fields=["is_active", "account_status"])
 
         log_activity(
             request.user,
@@ -277,7 +303,9 @@ class AdminEmployeeViewSet(ListModelMixin, GenericDotsViewSet):
             if status.lower() in ["active", "true", "1"]:
                 queryset = queryset.filter(user__is_active=True)
             elif status.lower() in ["inactive", "false", "0"]:
-                queryset = queryset.filter(user__is_active=False)
+                queryset = queryset.filter(user__is_active=False).exclude(user__account_status="deleted")
+            elif status.lower() in ["deleted", "closed"]:
+                queryset = queryset.filter(user__account_status="deleted")
         
         # Role filter (from User model)
         role = request.query_params.get("role")

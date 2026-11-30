@@ -45,7 +45,8 @@ def get_user_profile_picture_url(user, request=None) -> str | None:
 
 @database_sync_to_async
 def get_user_by_id(user_id):
-    return User.objects.filter(id=user_id).first()
+    # Closed (soft-deleted) accounts can't be chatted with.
+    return User.objects.active_identity().filter(id=user_id).first()
 
 
 @database_sync_to_async
@@ -193,6 +194,11 @@ class Chat(AsyncJsonWebsocketConsumer):
             "datetime": event["datetime"],
             "profile_picture": event["profile_picture"],
         }))
+
+    async def force_logout(self, event):
+        """The account was closed: tell the client and drop the connection."""
+        await self.send(json.dumps({"type": "force_logout", "reason": "account_closed"}))
+        await self.close()
 
     async def send_direct_message(self, event):
         """Send direct message to receiver (only if they are not in the chat room)."""

@@ -78,6 +78,10 @@ def notify_user(
     """
     Save an in-app notification and optionally send it to registered FCM devices.
     """
+    if getattr(user, "is_deleted", False):
+        logger.debug("Skipping notification for closed account %s", user.id)
+        return None
+
     if not getattr(user, "is_notification_enabled", True):
         logger.debug("Notifications disabled for user %s", user.id)
         return None

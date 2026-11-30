@@ -12,6 +12,8 @@ class AdminEmployeeListSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source="user.email", read_only=True)
     phone_number = serializers.CharField(source="user.phone_number", read_only=True)
     is_active = serializers.BooleanField(source="user.is_active", read_only=True)
+    account_status = serializers.CharField(source="user.account_status", read_only=True)
+    deleted_at = serializers.DateTimeField(source="user.deleted_at", read_only=True)
     status_display = serializers.SerializerMethodField()
     average_rating = serializers.SerializerMethodField()
     current_company = serializers.SerializerMethodField()
@@ -30,6 +32,8 @@ class AdminEmployeeListSerializer(serializers.ModelSerializer):
             "designation",
             "industry",
             "is_active",
+            "account_status",
+            "deleted_at",
             "status_display",
             "current_company",
             "company_name",
@@ -39,6 +43,8 @@ class AdminEmployeeListSerializer(serializers.ModelSerializer):
     
     def get_status_display(self, obj):
         """Get human readable status"""
+        if obj.user.is_deleted:
+            return "Closed"
         return "Active" if obj.user.is_active else "Inactive"
     
     def get_average_rating(self, obj):
@@ -73,6 +79,8 @@ class AdminEmployeeDetailSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source="user.email", read_only=True)
     phone_number = serializers.CharField(source="user.phone_number", read_only=True)
     is_active = serializers.BooleanField(source="user.is_active", read_only=True)
+    account_status = serializers.CharField(source="user.account_status", read_only=True)
+    deleted_at = serializers.DateTimeField(source="user.deleted_at", read_only=True)
     status_display = serializers.SerializerMethodField()
     average_rating = serializers.SerializerMethodField()
     total_reviews = serializers.SerializerMethodField()
@@ -100,6 +108,8 @@ class AdminEmployeeDetailSerializer(serializers.ModelSerializer):
             "state",
             "country",
             "is_active",
+            "account_status",
+            "deleted_at",
             "status_display",
             "average_rating",
             "total_reviews",
@@ -111,6 +121,8 @@ class AdminEmployeeDetailSerializer(serializers.ModelSerializer):
         ]
     
     def get_status_display(self, obj):
+        if obj.user.is_deleted:
+            return "Closed"
         return "Active" if obj.user.is_active else "Inactive"
     
     def get_average_rating(self, obj):
@@ -191,7 +203,7 @@ class AdminEmployeeUpdateSerializer(serializers.ModelSerializer):
         User = get_user_model()
         
         instance = getattr(self, "instance", None)
-        if instance and User.objects.filter(email__iexact=value).exclude(
+        if instance and User.objects.active_identity().filter(email__iexact=value).exclude(
             pk=instance.user_id
         ).exists():
             raise serializers.ValidationError(
@@ -205,7 +217,7 @@ class AdminEmployeeUpdateSerializer(serializers.ModelSerializer):
         User = get_user_model()
         
         instance = getattr(self, "instance", None)
-        if instance and User.objects.filter(phone_number__iexact=value).exclude(
+        if instance and User.objects.active_identity().filter(phone_number__iexact=value).exclude(
             pk=instance.user_id
         ).exists():
             raise serializers.ValidationError(
@@ -231,6 +243,10 @@ class AdminEmployeeUpdateSerializer(serializers.ModelSerializer):
             user = instance.user
             for attr, value in user_data.items():
                 setattr(user, attr, value)
+            if "is_active" in user_data:
+                user.account_status = (
+                    user.AccountStatus.ACTIVE if user.is_active else user.AccountStatus.DEACTIVATED
+                )
             user.save()
         
         return instance
@@ -266,6 +282,7 @@ class AdminEmployeeStatsSerializer(serializers.Serializer):
     total_employees = serializers.IntegerField()
     active_employees = serializers.IntegerField()
     inactive_employees = serializers.IntegerField()
+    closed_employees = serializers.IntegerField()
     total_companies = serializers.IntegerField()
     average_rating_all_employees = serializers.FloatField()
 

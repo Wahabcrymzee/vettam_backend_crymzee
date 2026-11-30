@@ -3,6 +3,7 @@ import secrets
 import string
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Avg
 from rest_framework import serializers
 
@@ -11,6 +12,7 @@ from api.core.validators import validate_nin, validate_profile_picture
 from api.companies.models import Company, CompanyBankDetail
 from api.disputes.models import Dispute
 from api.employees.models import EmployeeProfile, EmployeeBankDetail
+from api.employees.services import account_lifecycle
 from api.employers.models import EmployerActivity
 from api.employment.models import EmploymentRecord
 from api.reviews.models import PerformanceReview
@@ -138,10 +140,14 @@ class EmployerAddEmployeeSerializer(serializers.Serializer):
         phone_number = attrs["phone_number"]
         nin_number = attrs["nin_number"]
 
-        if User.objects.filter(email=email, role=User.Role.EMPLOYEE).exists():
+        identities = User.objects.active_identity()
+        if identities.filter(email=email, role=User.Role.EMPLOYEE).exists():
             raise DotsValidationError({"email": ["An employee with this email already exists."]})
-        if User.objects.filter(phone_number=phone_number, role=User.Role.EMPLOYEE).exists():
+        if identities.filter(phone_number=phone_number, role=User.Role.EMPLOYEE).exists():
             raise DotsValidationError({"phone_number": ["An employee with this phone number already exists."]})
+        nin_number = account_lifecycle.normalize_nin(nin_number)
+        attrs["nin_number"] = nin_number
+        account_lifecycle.ensure_nin_not_closed(nin_number)
         if EmployeeProfile.objects.filter(nin_number=nin_number).exists():
             raise DotsValidationError({"nin_number": ["NIN already exists. Please enter a unique NIN number."]})
 
@@ -335,7 +341,9 @@ class OnboardEmployeeSerializer(serializers.Serializer):
         phone_number = attrs["phone_number"]
         request = self.context["request"]
 
-        # Resolve employee by NIN
+        # Resolve employee by NIN (closed accounts must rejoin first)
+        nin_number = account_lifecycle.normalize_nin(nin_number)
+        account_lifecycle.ensure_nin_not_closed(nin_number)
         try:
             employee_profile = EmployeeProfile.objects.select_related("user").get(
                 nin_number=nin_number
@@ -385,18 +393,29 @@ class OnboardEmployeeSerializer(serializers.Serializer):
         # Use provided designation, falling back to the one on the employee's profile
         designation = data.get("designation") or employee_profile.designation
 
-        record = EmploymentRecord.objects.create(
-            employee=employee_profile,
-            company=data["_company"],
-            start_date=start_date,
-            status=EmploymentRecord.Status.ACTIVE,
-            onboarded_by=request.user,
-            review_due_date=start_date + relativedelta(months=review_due_months),
-            department=data.get("department") or None,
-            designation=designation,
-            employment_type=data.get("employment_type", EmploymentRecord.EmploymentType.FULL_TIME),
-            salary=data.get("salary"),
-        )
+        with transaction.atomic():
+            # Re-check under a row lock so a concurrent account closure can't
+            # leave an ACTIVE record on a closed account.
+            employee_user = User.objects.select_for_update().get(pk=employee_profile.user_id)
+            if employee_user.is_deleted:
+                raise account_lifecycle.AccountLifecycleError(
+                    "nin_belongs_to_closed_account",
+                    account_lifecycle.CLOSED_ACCOUNT_NIN_MESSAGE,
+                    field="nin_number",
+                    http_status=409,
+                )
+            record = EmploymentRecord.objects.create(
+                employee=employee_profile,
+                company=data["_company"],
+                start_date=start_date,
+                status=EmploymentRecord.Status.ACTIVE,
+                onboarded_by=request.user,
+                review_due_date=start_date + relativedelta(months=review_due_months),
+                department=data.get("department") or None,
+                designation=designation,
+                employment_type=data.get("employment_type", EmploymentRecord.EmploymentType.FULL_TIME),
+                salary=data.get("salary"),
+            )
         return record
 
 
@@ -634,6 +653,17 @@ class EmployeeDetailSerializer(serializers.ModelSerializer):
             "reviews",
         )
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        closed = instance.employee.user.is_deleted
+        data["account_closed"] = closed
+        if closed:
+            # Closed accounts: only the employment record, name and reviews stay visible.
+            for key in ("email", "phone_number", "nin_number", "profile_picture", "bank_detail"):
+                if key in data:
+                    data[key] = None
+        return data
+
     def get_gender_display(self, obj):
         return obj.employee.get_gender_display() if obj.employee.gender else None
 
@@ -724,10 +754,14 @@ class CreateEmployeeReviewSerializer(serializers.Serializer):
         company = self.context["request"].user.companies.first()
         try:
             self._record = EmploymentRecord.objects.select_related(
-                "employee", "company"
+                "employee", "employee__user", "company"
             ).get(pk=value, company=company)
         except EmploymentRecord.DoesNotExist:
             raise serializers.ValidationError("Employment record not found for your company.")
+        if self._record.employee.user.is_deleted:
+            raise serializers.ValidationError(
+                "This employee closed their VettamHR account. Their records are read-only."
+            )
         return value
 
     def save(self, **kwargs):

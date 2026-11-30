@@ -69,6 +69,7 @@ class AdminProfile(BaseModel):
                 "invitations.create_all", "invitations.manage",
                 "activity_logs.view",
                 "subscriptions.view", "subscriptions.manage",
+                "rejoin_requests.view", "rejoin_requests.manage",
                 "chat.access",
             ]
         elif self.admin_role == self.AdminRole.ADMIN:
@@ -79,6 +80,7 @@ class AdminProfile(BaseModel):
                 "staff.view",
                 "disputes.view", "disputes.edit", "disputes.resolve",
                 "invitations.create_limited",
+                "rejoin_requests.view", "rejoin_requests.manage",
                 "chat.access",
             ]
         else:  # DISPUTE_MANAGER
@@ -115,6 +117,9 @@ class AdminActivityLog(BaseModel):
         # Support Tickets
         TICKET_UPDATED = "ticket_updated", _("Ticket Updated")
         TICKET_RESOLVED = "ticket_resolved", _("Ticket Resolved")
+        # Employee account lifecycle
+        REJOIN_APPROVED = "rejoin_approved", _("Rejoin Request Approved")
+        REJOIN_REJECTED = "rejoin_rejected", _("Rejoin Request Rejected")
 
     admin = models.ForeignKey(
         "users.User",

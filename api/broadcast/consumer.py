@@ -76,6 +76,11 @@ class BroadcastConsumer(AsyncWebsocketConsumer):
         except Exception as e:
             await self.send(json.dumps({"error": str(e)}))
 
+    async def force_logout(self, event):
+        """The account was closed: tell the client and drop the connection."""
+        await self.send(json.dumps({"type": "force_logout", "reason": "account_closed"}))
+        await self.close()
+
     async def send_direct_message(self, event):
         """Handler for direct messages (receiver side)."""
         await self.send(json.dumps(event))

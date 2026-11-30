@@ -11,6 +11,7 @@ from api.core import helper
 from api.core.mixin import GenericDotsViewSet
 from api.core.otp_helper import OTPtypes
 from api.core.utils import verify_otp, DotsValidationError
+from api.employees.services import account_lifecycle
 from api.jwtauth.models import OTP
 from api.jwtauth.serializer import (
     AdminLoginSerializer,
@@ -79,6 +80,31 @@ class EmployeeRegistrationViewSet(GenericDotsViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer_create(data=request.data)
         serializer.is_valid(raise_exception=True)
+
+        rejoin_profile = serializer.validated_data.get("_rejoin_profile")
+        if rejoin_profile is not None:
+            # The NIN belongs to a closed account: no login, an admin must approve.
+            rejoin_request = account_lifecycle.submit_rejoin_request(
+                profile=rejoin_profile,
+                data=serializer.validated_data,
+                otp=serializer.validated_data["_otp"],
+            )
+            return Response(
+                {
+                    "data": {
+                        "status": "rejoin_pending",
+                        "code": "rejoin_submitted",
+                        "request_id": rejoin_request.id,
+                        "message": (
+                            "Your account was previously closed. We've sent a rejoin request to our team "
+                            "for review. You'll receive an email at "
+                            f"{account_lifecycle.mask_email(rejoin_request.email)} once it's reviewed."
+                        ),
+                    }
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
         employee_profile = serializer.save()
 
         refresh = RefreshToken.for_user(employee_profile.user)
@@ -165,7 +191,7 @@ class PasswordResetView(GenericDotsViewSet):
 
         verify_otp(token=verification_token, identifier=otp.identifier, otp_type=otp.type)
 
-        user = User.objects.filter(email=otp.identifier, role=otp.role).first()
+        user = User.objects.active_identity().filter(email=otp.identifier, role=otp.role).first()
         if not user:
             raise DotsValidationError({"user": ["User not found."]})
 

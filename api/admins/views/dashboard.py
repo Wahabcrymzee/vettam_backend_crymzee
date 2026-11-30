@@ -36,7 +36,7 @@ class AdminDashboardViewSet(GenericDotsViewSet):
         
         # Get basic statistics
         total_companies = Company.objects.count()
-        total_employees = EmployeeProfile.objects.count()
+        total_employees = EmployeeProfile.objects.exclude(user__account_status="deleted").count()
         total_active_disputes = Dispute.objects.filter(
             status__in=[Dispute.Status.OPEN, Dispute.Status.INVESTIGATING]
         ).count()

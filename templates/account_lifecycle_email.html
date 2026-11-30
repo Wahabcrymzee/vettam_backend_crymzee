@@ -1,0 +1,121 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD XHTML 1.0 Transitional //EN"
+        "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+{% comment %}
+    One template for every account-lifecycle email (account closed, rejoin
+    received / approved / rejected, employer "employee closed account").
+    Layout matches employee_welcome.html. Context:
+      title        - <title> and heading
+      greeting     - optional "Hello X," line
+      paragraphs   - list of body paragraphs
+      details      - optional {"heading": str, "rows": [(label, value), ...]}
+      notice       - optional highlighted (orange) note
+      closing      - optional final paragraph
+{% endcomment %}
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <title>{{ title }}</title>
+    <style type="text/css">
+        * { font-family: 'Poppins', sans-serif; }
+        body { margin: 0; padding: 0; background-color: #f4f6f9; }
+        table, td { color: #000000; }
+    </style>
+</head>
+<body style="margin:0; padding:0; background-color:#f4f6f9;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+    <tr>
+        <td align="center" style="padding: 40px 16px;">
+            <table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0"
+                   style="background:#ffffff; border-radius:12px; overflow:hidden; box-shadow:0 2px 12px rgba(0,0,0,0.08);">
+
+                <!-- Header -->
+                <tr>
+                    <td align="center" style="background:#1a1a2e; padding:36px 40px;">
+                        <h1 style="color:#ffffff; margin:0; font-size:26px; font-weight:700; letter-spacing:0.5px;">
+                            VettamHR
+                        </h1>
+                        <p style="color:#a0aec0; margin:8px 0 0; font-size:13px;">
+                            Employee Reputation & Employment Network
+                        </p>
+                    </td>
+                </tr>
+
+                <!-- Body -->
+                <tr>
+                    <td style="padding:40px 40px 32px;">
+                        <h2 style="margin:0 0 8px; font-size:20px; font-weight:600; color:#1a1a2e;">
+                            {{ title }}
+                        </h2>
+                        {% if greeting %}
+                        <p style="margin:0 0 16px; font-size:14px; color:#4a5568; line-height:1.7;">
+                            {{ greeting }}
+                        </p>
+                        {% endif %}
+                        {% for paragraph in paragraphs %}
+                        <p style="margin:0 0 16px; font-size:14px; color:#4a5568; line-height:1.7;">
+                            {{ paragraph }}
+                        </p>
+                        {% endfor %}
+
+                        {% if details %}
+                        <!-- Details Box -->
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"
+                               style="background:#f7fafc; border:1px solid #e2e8f0; border-radius:8px; margin:12px 0 28px;">
+                            <tr>
+                                <td style="padding:24px 28px;">
+                                    {% if details.heading %}
+                                    <p style="margin:0 0 14px; font-size:13px; color:#718096; font-weight:500; text-transform:uppercase; letter-spacing:0.8px;">
+                                        {{ details.heading }}
+                                    </p>
+                                    {% endif %}
+                                    <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                                        {% for label, value in details.rows %}
+                                        <tr>
+                                            <td style="padding:6px 16px 6px 0; font-size:14px; color:#718096; vertical-align:top; white-space:nowrap;">{{ label }}</td>
+                                            <td style="padding:6px 0; font-size:14px; color:#1a1a2e; font-weight:600;">{{ value }}</td>
+                                        </tr>
+                                        {% endfor %}
+                                    </table>
+                                </td>
+                            </tr>
+                        </table>
+                        {% endif %}
+
+                        {% if notice %}
+                        <!-- Notice -->
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"
+                               style="background:#fff8f0; border-left:4px solid #ed8936; border-radius:0 6px 6px 0; margin-bottom:28px;">
+                            <tr>
+                                <td style="padding:14px 18px; font-size:13px; color:#744210; line-height:1.6;">
+                                    {{ notice }}
+                                </td>
+                            </tr>
+                        </table>
+                        {% endif %}
+
+                        <p style="margin:0; font-size:14px; color:#4a5568; line-height:1.7;">
+                            {% if closing %}{{ closing }}{% else %}If you have any questions, please reach out to our support team.{% endif %}
+                        </p>
+                    </td>
+                </tr>
+
+                <!-- Footer -->
+                <tr>
+                    <td align="center" style="background:#f7fafc; border-top:1px solid #e2e8f0; padding:24px 40px;">
+                        <p style="margin:0; font-size:12px; color:#a0aec0;">
+                            &copy; 2026 VettamHR. All rights reserved.
+                        </p>
+                    </td>
+                </tr>
+
+            </table>
+        </td>
+    </tr>
+</table>
+</body>
+</html>

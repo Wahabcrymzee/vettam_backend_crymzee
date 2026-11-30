@@ -139,16 +139,3 @@ def to_lower_underscore_to_blank(text: str) -> str:
 
 def convert_decimal_to_string(value):
     return "{:.2f}".format(decimal.Decimal(value))
-
-
-def delete_user(user):
-    user.email = f"{user.email}-{user.id}"
-    user.phone = f"{user.phone}-{user.id}"
-    user.username = f"{user.username}-{user.id}"
-    user.is_active = False
-    social_accounts = SocialAccount.objects.filter(user=user)
-    for account in social_accounts:
-        timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        account.uid = f"{account.uid}-{timestamp}"
-        account.save()
-    user.save()

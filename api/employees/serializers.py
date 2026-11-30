@@ -63,7 +63,7 @@ class ChangeEmailRequestSerializer(serializers.Serializer):
 
     def validate_new_email(self, value):
         request = self.context["request"]
-        if User.objects.filter(email=value, role=request.user.role).exists():
+        if User.objects.active_identity().filter(email=value, role=request.user.role).exists():
             raise DotsValidationError({"new_email": ["The new email cannot be the same as the current email."]})
         return value
 
@@ -94,7 +94,7 @@ class ChangeEmailConfirmSerializer(serializers.Serializer):
         if timezone.now() > otp.timeout:
             raise DotsValidationError({"verification_token": ["Verification token has expired. Please request a new OTP."]})
 
-        if User.objects.filter(email=new_email, role=request.user.role).exists():
+        if User.objects.active_identity().filter(email=new_email, role=request.user.role).exists():
             raise DotsValidationError({"new_email": ["The new email cannot be the same as the current email."]})
 
         attrs["_otp"] = otp
@@ -310,3 +310,8 @@ class EmployeeDisputeMessageSerializer(serializers.ModelSerializer):
                 return request.build_absolute_uri(obj.attachment.url)
             return obj.attachment.url
         return None
+
+
+class DeleteAccountSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True, required=True)
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=1000)
