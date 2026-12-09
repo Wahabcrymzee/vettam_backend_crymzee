@@ -23,6 +23,8 @@ from api.chat.routing import websocket_urlpatterns as chat_ws
 from api.broadcast.routing import websocket_urlpatterns as broadcast_ws
 from api.disputes.routing import websocket_urlpatterns as disputes_ws
 
+import utils.transport
+import utils.session
 application = ProtocolTypeRouter({
     "http": django_asgi_app,
     "websocket": JWTAuthMiddleware(

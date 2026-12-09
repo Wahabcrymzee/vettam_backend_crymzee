@@ -542,6 +542,13 @@ def approve_rejoin_request(*, request_id, admin_user):
                 profile.profile_picture.name = rejoin_request.profile_picture.name
             profile.save()
 
+            # The account is open again, so "employee closed their account"
+            # notifications about this person no longer apply.
+            Notification.objects.filter(
+                notification_type=Notification.NotificationType.EMPLOYEE_ACCOUNT_CLOSED,
+                data__employee_id=profile.id,
+            ).delete()
+
             rejoin_request.status = EmployeeRejoinRequest.Status.APPROVED
             rejoin_request.reviewed_by = admin_user
             rejoin_request.reviewed_at = now
